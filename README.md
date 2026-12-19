@@ -1,11 +1,11 @@
-# Octo Launcher for Mac (unofficial)
+# Octo Community Launcher for Mac
 
 Octo's launcher for the **Forever** client, running natively on Apple silicon Macs.
 The game runs through [Mach9](https://github.com/athei/mach9) (Wine). No Windows or virtual machine needed.
 
 <p><img src="docs/forever.png" alt="Forever tab" width="49%"> <img src="docs/news.png" alt="News tab" width="49%"></p>
 
-Community project, not supported by Octo: report Mac problems in [Issues](../../issues).
+A community project, not supported by Octo: report Mac problems in [Issues](../../issues).
 
 **Needs:** an M1 or newer Mac, about 70 GB free, an Octo account.
 

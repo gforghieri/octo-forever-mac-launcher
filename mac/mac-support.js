@@ -1,4 +1,4 @@
-// macOS support for OctoLauncher (unofficial Mac build), loaded from the top of out/main/index.js.
+// macOS support for OctoLauncher (community Mac build), loaded from the top of out/main/index.js.
 // - Points the launcher at the script that runs the Forever client's helper under Mach9, and at Mach9's
 //   Wine prefix. (This build supports only the Forever client: see tools/patch_renderer.py.)
 // - Mach9 menu: pick which installed Mach9 runs the game (saved in the launcher's settings folder),

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the unofficial macOS Octo Launcher from Octo's newest published launcher:
+# Builds the community macOS Octo Launcher from Octo's newest published launcher:
 #   tools/build.sh               build and install it as ~/Applications/Octo Launcher.app
 #   tools/build.sh --force       the same, even if that version is already installed
 #   tools/build.sh --dist DIR    build only, and write DIR/Octo-Launcher-mac-<version>.zip (used by CI)
