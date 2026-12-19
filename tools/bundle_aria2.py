@@ -26,6 +26,12 @@ def deps(binary: str) -> list[str]:
     return [l.strip().split(" (")[0] for l in lines if l.strip()]
 
 
+def rpaths(binary: str) -> list[str]:
+    lines = run("otool", "-l", binary).splitlines()
+    return [lines[i + 2].strip().removeprefix("path ").rsplit(" (offset", 1)[0]
+            for i, l in enumerate(lines) if l.strip() == "cmd LC_RPATH"]
+
+
 def is_brew(p: str) -> bool:
     return p.startswith(BREW_PREFIXES)
 
@@ -42,8 +48,15 @@ def main(dest: str, licenses: str) -> None:
     if not os.path.exists(src):
         raise SystemExit("aria2c missing: brew install aria2")
     libdir = os.path.join(dest, "aria2-lib")
-    os.makedirs(libdir, exist_ok=True)
     exe = os.path.join(dest, "aria2c")
+    # dest is filled from the downloaded app.asar: drop any aria2c or aria2-lib it brought, so all
+    # that aria2c loads from there is a Homebrew copy made below (the build runs aria2c).
+    for p in (exe, libdir):
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p)
+        elif os.path.lexists(p):
+            os.remove(p)
+    os.makedirs(libdir)
     shutil.copy2(os.path.realpath(src), exe)
     os.chmod(exe, 0o755)
 
@@ -54,6 +67,9 @@ def main(dest: str, licenses: str) -> None:
         if f in done:
             continue
         done.add(f)
+        for r in rpaths(f):  # e.g. @loader_path/../lib would search app/resources, which is not ours
+            if r.startswith("@"):
+                run("install_name_tool", "-delete_rpath", r, f)
         for d in deps(f):
             if not is_brew(d):
                 continue
@@ -67,8 +83,10 @@ def main(dest: str, licenses: str) -> None:
                 todo.append(local)
             run("install_name_tool", "-change", d, f"@rpath/{name}", f)
     run("install_name_tool", "-add_rpath", "@executable_path/aria2-lib", exe)
+    ours = {f"@rpath/{os.path.basename(f)}" for f in done if f != exe}
     for f in done:
-        left = [d for d in deps(f) if is_brew(d)]
+        left = [d for d in deps(f) if d not in ours and not d.startswith(("/usr/lib/", "/System/"))]
+        left += [r for r in rpaths(f) if r.startswith("@") and (f, r) != (exe, "@executable_path/aria2-lib")]
         if left:
             raise SystemExit(f"{f} still loads {left}")
         run("codesign", "--force", "--sign", "-", f)
