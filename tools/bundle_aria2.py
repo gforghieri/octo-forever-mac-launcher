@@ -67,6 +67,9 @@ def main(dest: str, licenses: str) -> None:
         if f in done:
             continue
         done.add(f)
+        for r in rpaths(f):  # e.g. @loader_path/../lib would search app/resources, which is not ours
+            if r.startswith("@"):
+                run("install_name_tool", "-delete_rpath", r, f)
         for d in deps(f):
             if not is_brew(d):
                 continue
