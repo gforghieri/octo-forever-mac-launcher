@@ -3,7 +3,7 @@
 Octo's launcher for the **Forever** client, running natively on Apple silicon Macs.
 The game runs through [Mach9](https://github.com/athei/mach9) (Wine). No Windows or virtual machine needed.
 
-<p><img src="docs/forever.png" alt="Forever tab" width="49%"> <img src="docs/news.png" alt="News tab" width="49%"></p>
+<p><img src="docs/forever.png" alt="Forever tab" width="49%"></p>
 
 A community project, not supported by Octo: report Mac problems in [Issues](../../issues).
 
