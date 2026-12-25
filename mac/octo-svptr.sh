@@ -7,34 +7,66 @@
 #   output and exit code straight back to the launcher (it reads "VERIFY OK" etc. from stdout).
 # - launch: starts the game through Mach9's game launcher (Mach9 game entry "Octo Forever"). The
 #   launcher's choice of DirectX 11 or 12 sets OCTO_GRAPHICS:
-#     d3d11 (default): starts the helper, which selects Direct3D 11 and starts Wow.exe. On Mach9
-#       0.9.0 and newer the Wow.exe rule also asks for DXMT (the default there, Mullion, strobes).
-#     d3d12: the helper always selects Direct3D 11, so this starts Wow.exe -d3d12 itself, on Mach9's
-#       Mullion (0.9.0 and newer).
+#     d3d11 (default): on Mach9 0.9.0 and newer the Wow.exe rule also asks for DXMT (the default
+#       there, Mullion, strobes).
+#     d3d12: on Mach9's Mullion (0.9.0 and newer).
+#   Both write the choice to WTF/Config.wtf and start Octo's helper, which starts Wow.exe: Octo only
+#   accepts logins from a client its helper started.
 #   Waits for the game's Wow.exe to appear, then prints "started Wow.exe (process <macOS pid>)": the
 #   launcher watches that pid to know when the game has closed.
 set -u
 
-# Mach9: see octo-mach9.sh (OCTO_MACH9_APP, default Mach9 0.4.0). Test switches: OCTO_FEX_SMCCHECKS
-# passes FEX_SMCCHECKS to the game. OCTO_DEBUG_CHANNELS (comma-separated, e.g. "+seh,+loaddll") adds
-# WINEDEBUG channels for Wow.exe; they go to Mach9's gamelauncher.log. Mach9 0.4.0 only logs a process
-# rule's debug_channels without applying them: there, OCTO_WINEDEBUG (same format) sets debug_channels
-# for the whole game session instead.
-. "$(dirname "$0")/octo-mach9.sh"
-SMC="${OCTO_FEX_SMCCHECKS:-}"
-DEBUG_CHANNELS="${OCTO_DEBUG_CHANNELS:-}"
-GAME_WINEDEBUG="${OCTO_WINEDEBUG:-}"
+# The launcher sets OCTO_MACH9_APP, OCTO_MACH9_VERSION, OCTO_MACH9_MULLION (1: this Mach9 has Mullion),
+# OCTO_GRAPHICS and WINEPREFIX: see mach9.js.
+M9_APP="${OCTO_MACH9_APP:-}"
+M9_VERSION="${OCTO_MACH9_VERSION:-}"
+MULLION="${OCTO_MACH9_MULLION:-}"
 GFX="${OCTO_GRAPHICS:-d3d11}"
+M9_DIR="$HOME/Library/Application Support/app.mach9"
+M9_WINE_DIR="$M9_APP/Contents/Resources/wine"
+WINE="$M9_WINE_DIR/bin/wine"
+WINESERVER="$M9_WINE_DIR/bin/wineserver"
 ENTRY="Octo Forever"
-LOG="$OCTO_LOG_DIR/svptr.log"
+LOG_DIR="$HOME/Library/Logs/Octo Launcher Mac"
+LOG="$LOG_DIR/svptr.log"
+mkdir -p "$LOG_DIR"
 
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
 refuse() { echo "svptr: REFUSED: $*"; log "refused: $*"; exit 1; }
 log "=== $*"
 
+# A Wine session (wineserver) for the prefix is running while its socket exists. Mach9 reuses a running
+# session instead of booting its own, and the game then finds no GPU ("No suitable gpu found") when that
+# session was started by running Wine directly (the launcher's file checks). So those direct runs close
+# the session they started, and Play waits for any such session to end before starting Mach9.
+m9_session_socket() {
+	printf '/tmp/.wine-%s/server-%x-%x/socket' "$(id -u)" $(stat -f '%d %i' "$WINEPREFIX" 2>/dev/null || echo 0 0)
+}
+m9_session_running() { [ -S "$(m9_session_socket)" ]; }
+m9_wait_session_end() {  # <seconds>: 0 once no session runs, 1 if one is still running then
+	local i
+	for i in $(seq 1 "$1"); do m9_session_running || return 0; sleep 1; done
+	! m9_session_running
+}
+
+# Wine updates a prefix when its .update-timestamp differs from wine.inf's modification time. Switching
+# between Mach9 versions makes them differ; do that update here, before the game starts, so it does
+# not happen in the middle of the launcher's start-up timeout.
+m9_prefix_sync() {
+	local inf="$M9_WINE_DIR/share/wine/wine.inf" want have
+	[ -f "$inf" ] && [ -d "$WINEPREFIX" ] || return 0
+	m9_session_running && return 0   # a running session already uses this prefix as it is
+	want="$(stat -f %m "$inf")"
+	have="$(head -c 64 "$WINEPREFIX/.update-timestamp" 2>/dev/null | tr -dc '0-9a-z')"
+	[ "$have" = "$want" ] || [ "$have" = "disable" ] && return 0
+	echo "$(date '+%F %T') updating the Wine prefix for Mach9 $M9_VERSION ($have -> $want)"
+	WINEDEBUG=-all "$WINE" wineboot -u >/dev/null 2>&1
+	"$WINESERVER" -w 2>/dev/null   # until the session it started has ended
+}
+
 if [ $# -lt 3 ]; then echo "svptr: REFUSED: octo-svptr.sh needs <exe> <verb> ... <game folder>"; exit 2; fi
-if [ ! -x "$WINE" ]; then echo "svptr: REFUSED: Mach9 0.4.0 not found. Choose or download it in the Mach9 menu."; log "no Mach9 (${M9_APP:-none})"; exit 127; fi
-log "Mach9 $(m9_version): $M9_APP"
+if [ ! -x "$WINE" ]; then refuse "Mach9 not found. Click Install Mach9 versions on the Forever tab."; fi
+log "Mach9 $M9_VERSION: $M9_APP"
 
 exe="$1"; verb="$2"; shift
 args=("$@")
@@ -49,11 +81,10 @@ m9_prefix_sync >>"$LOG" 2>&1
 
 if [ "$verb" != "launch" ]; then
 	export WINEDEBUG=-all
-	if [ -n "$SMC" ]; then export FEX_SMCCHECKS="$SMC"; fi
 	own_session=1; m9_session_running && own_session=0
 	"$WINE" "$exe" "${args[@]}" 2>>"$LOG" | tr -d '\r' | tee -a "$LOG"
 	code=${PIPESTATUS[0]}
-	# Close the session this run started, so Play doesn't hand it to Mach9 (see octo-mach9.sh).
+	# Close the session this run started, so Play doesn't hand it to Mach9 (see m9_session_socket).
 	if [ $own_session = 1 ]; then "$WINESERVER" -k 2>/dev/null; m9_wait_session_end 5 >/dev/null; fi
 	log "exit $code"
 	exit "$code"
@@ -62,58 +93,69 @@ fi
 toml_str() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf '"%s"' "$s"; }
 toml_list() { local out="" a; for a in "$@"; do out+="${out:+, }$(toml_str "$a")"; done; printf '[%s]' "$out"; }
 
-# Through the helper, the game's process shows its Windows path in ps: Z:\...\<game folder>\Wow.exe.
-# Started directly (Direct3D 12) it shows "Wow.exe -d3d12".
+# The game's process shows its Windows path in ps: Z:\...\<game folder>\Wow.exe.
 want="$(printf '%s\\wow.exe' "$game_win" | tr '[:upper:]' '[:lower:]')"
 game_pid() {
 	# Pass the path through the environment: awk -v would eat its backslashes.
-	ps -axo pid=,command= | WANT="$want" awk '{ pid = $1; sub(/^ *[0-9]+ /, ""); c = tolower($0); if (index(c, ENVIRON["WANT"]) == 1 || index(c, "wow.exe -d3d12") == 1) { print pid; exit } }'
+	ps -axo pid=,command= | WANT="$want" awk '{ pid = $1; sub(/^ *[0-9]+ /, ""); c = tolower($0); if (index(c, ENVIRON["WANT"]) == 1) { print pid; exit } }'
 }
 
 if pid=$(game_pid) && [ -n "$pid" ]; then
 	echo "svptr: started Wow.exe (process $pid)"; log "already running: $pid"; exit 0
 fi
 
-ver="$(m9_version)"
-mullion=0; if m9_has_mullion "$ver"; then mullion=1; fi
 log "graphics $GFX"
 
-if [ "$GFX" = d3d12 ]; then
-	[ $mullion = 1 ] || refuse "DirectX 12 needs Mach9 0.9.0 or newer. Pick one, or DirectX 11, under Play with."
-	game_dir="$(cd "$game_unix" && pwd)" || refuse "game folder not found"
-	cfg="$game_dir/WTF/Config.wtf"
-	# The password goes to the portal named here: only start the client if it is Octo's local bridge.
-	portal="$(tr -d '\r' <"$cfg" 2>/dev/null | awk 'tolower($1) == "set" && tolower($2) == "portal" { p = $3 } END { print p }')"
-	[ "$portal" = '"127.0.0.1"' ] || refuse "Play once with DirectX 11 first (WTF/Config.wtf is not set up for Octo)."
-	sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "D3D12"/' "$cfg" || refuse "could not write WTF/Config.wtf"
-	entry_exe="$game_dir/Wow.exe"
-	entry_args=("-d3d12")
+# The game reads its DirectX version from Config.wtf. Octo's helper sets DirectX 11 on a client's first
+# two starts (it counts them in .octo-gxapi-starts) and keeps the player's own choice after that.
+cfg="$game_unix/WTF/Config.wtf"
+starts="$(head -c 8 "$game_unix/WTF/.octo-gxapi-starts" 2>/dev/null | tr -dc '0-9')"
+if [ "$GFX" = d3d12 ] && [ "${starts:-0}" -lt 2 ]; then
+	log "Octo's helper uses DirectX 11 for this start (${starts:-0} of 2 counted)"
+	GFX=d3d11
+fi
+api=D3D11; if [ "$GFX" = d3d12 ]; then api=D3D12; fi
+set_gxapi() {  # changes the GxApi line, or adds it when the line or the whole file is missing
+	if grep -qi '^SET GxApi "' "$cfg" 2>/dev/null; then
+		# readlink: sed -i does not edit through a symbolic link.
+		sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "'$api'"/I' "$(readlink -f "$cfg")"
+	else
+		mkdir -p "${cfg%/*}" || return 1
+		# The file's last line may have no line break.
+		if [ -n "$(tail -c 1 "$cfg" 2>/dev/null)" ]; then printf '\r\n' >>"$cfg" || return 1; fi
+		printf 'SET GxApi "%s"\r\n' $api >>"$cfg"
+	fi
+}
+if ! set_gxapi 2>>"$LOG"; then
+	if [ $api = D3D12 ]; then refuse "could not write WTF/Config.wtf"; fi
+	log "could not write WTF/Config.wtf"
+fi
+
+# How Mach9 draws the game. DirectX 11: hide DirectX 12, and ask for DXMT where Mullion is the default.
+# DirectX 12: 0.9.0-rc.1 gives it to the game by itself; later versions hide it unless asked
+# (https://github.com/athei/mach9/issues/357).
+hide_dx12='dll_overrides = ["d3d12,d3d12core=", "dxcore="]'
+if [ "$GFX" = d3d11 ]; then
+	rule=("$hide_dx12")
+	if [ -n "$MULLION" ]; then rule=('company = "Blizzard Entertainment"' 'dxgi = "dxmt"' "$hide_dx12"); fi
+elif [ "$M9_VERSION" = 0.9.0-rc.1 ]; then
+	rule=()
 else
-	entry_exe="$exe"
-	entry_args=("${args[@]}")
+	rule=('company = "Blizzard Entertainment"' 'dxgi = "mullion"' 'dll_overrides = ["d3d12,d3d12core=default", "dxcore=default"]')
 fi
 
 mkdir -p "$M9_DIR/games"
 {
 	cat <<EOF
 # Written by Octo Launcher (Mac) each time you press Play in the Forever tab. Edits here are overwritten.
-executable = $(toml_str "$entry_exe")
-arguments = $(toml_list "${entry_args[@]}")
-$(if [ -n "$GAME_WINEDEBUG" ]; then IFS=, read -ra ch <<<"$GAME_WINEDEBUG"; printf 'debug_channels = %s\n' "$(toml_list "${ch[@]}")"; fi)
-$(if [ -n "$SMC" ]; then printf '\n[env]\nFEX_SMCCHECKS = %s\n' "$(toml_str "$SMC")"; fi)
+executable = $(toml_str "$exe")
+arguments = $(toml_list "${args[@]}")
 
 [process."wowb-dx11"]
 exe = "WowB.exe"
-dll_overrides = ["d3d12,d3d12core=", "dxcore="]
+$hide_dx12
 EOF
-	if [ "$GFX" != d3d12 ] || [ -n "$DEBUG_CHANNELS" ]; then
-		printf '\n[process."wow-forever"]\nexe = "Wow.exe"\n'
-		if [ "$GFX" != d3d12 ]; then
-			if [ $mullion = 1 ]; then printf 'company = "Blizzard Entertainment"\ndxgi = "dxmt"\n'; fi
-			printf 'dll_overrides = ["d3d12,d3d12core=", "dxcore="]\n'
-		fi
-		if [ -n "$DEBUG_CHANNELS" ]; then IFS=, read -ra ch <<<"$DEBUG_CHANNELS"; printf 'debug_channels = %s\n' "$(toml_list "${ch[@]}")"; fi
-	fi
+	if [ ${#rule[@]} -gt 0 ]; then printf '%s\n' '' '[process."wow-forever"]' 'exe = "Wow.exe"' "${rule[@]}"; fi
 } >"$M9_DIR/games/$ENTRY.toml"
 
 if ! m9_wait_session_end 15; then log "a Wine session is still running in the prefix; Mach9 will reuse it"; fi
