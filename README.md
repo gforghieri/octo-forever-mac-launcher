@@ -21,15 +21,20 @@ A community project, not supported by Octo: report Mac problems in [Issues](../.
 
 ## Play
 
-1. On the **Forever** tab, choose an install folder and click **Install** (63.5 GB download). If it stalls, reopen the launcher; it resumes.
+1. On the **Forever** tab, choose an install folder and click **Install** (about 65 GB download). If it stalls, reopen the launcher; it resumes.
 2. Click **Play Forever** and log in with your Octo account.
 
 Addons go in `_forever_/Interface/AddOns`.
 
-## Mach9 version
+## Mach9 version and graphics
 
-Use **Mach9 0.4.0**: newer versions crash the game after about 5 seconds ([athei/mach9#357](https://github.com/athei/mach9/issues/357)).
-The **Mach9** menu in the menu bar switches versions. If Mach9 offers to update itself, click **Skip This Version**.
+| Mach9 | DirectX 11 | DirectX 12 |
+|---|---|---|
+| 0.4.0 (recommended, the one the launcher downloads) | Works | No |
+| 0.5.0 to 0.8.1 | Crashes at start ([athei/mach9#357](https://github.com/athei/mach9/issues/357)) | No |
+| [0.9.0-rc.1](https://github.com/athei/mach9/releases/tag/v0.9.0-rc.1) (test version, macOS 27) | Works | Experimental |
+
+Pick both under **Play with** on the **Forever** tab. To add another version, put it next to 0.4.0 in **Applications** under its own name, such as `Mach9 0.9.0-rc.1.app`. If Mach9 offers to update itself, click **Skip This Version**.
 
 ## Problems
 

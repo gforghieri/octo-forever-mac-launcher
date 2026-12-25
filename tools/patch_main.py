@@ -6,9 +6,8 @@ usage: patch_main.py path/to/out/main/index.js
 - mac-support.js (copied next to index.js) sets WINEPREFIX, OCTO_SVPTR and
   OCTO_MACH9_APP, and adds the Mach9 and Help menus.
 - "Is the game running?" uses ps on macOS (Linux reads /proc, which macOS lacks).
-- Forever file check: skips the font caches the game rewrites (_forever_/Fonts/*.slugo).
-- Forever tab (1.6.0+): shown on macOS too (upstream: Windows only), and its Windows helper
-  svptr-install.exe runs through octo-svptr.sh (Mach9) instead of directly.
+- Forever tab (1.6.1+, where upstream shows it on Linux too): its Windows helper svptr-install.exe
+  runs through octo-svptr.sh (Mach9) instead of Wine or Proton, and the game is followed by its pid.
 Each replacement must match exactly once, or nothing is written.
 """
 import sys
@@ -28,45 +27,67 @@ REPLACEMENTS = [
         '}) : os$1.platform() === "linux" || os$1.platform() === "darwin" ? wineProcessRunning(',
     ),
     (
-        'const wineProcessRunning = async (exeName) => {\n',
-        'const wineProcessRunning = async (exeName) => {\n'
+        'const wineProcessPids = async (exeName) => {\n'
+        '  const want = exeName.toLowerCase();\n',
+        'const wineProcessPids = async (exeName) => {\n'
+        '  const want = exeName.toLowerCase();\n'
         '  if (process.platform === "darwin") {\n'
-        '    // macOS: no /proc; Wine processes show their Windows command line in ps.\n'
-        '    const want = exeName.toLowerCase();\n'
+        '    // macOS: no /proc; Wine processes show their Windows command line in ps. A game started\n'
+        '    // directly (DirectX 12) shows as a bare "Wow.exe", so that name counts for any folder.\n'
+        '    const bare = want.split(/[\\\\/]/).pop();\n'
         '    try {\n'
-        '      const out = require("child_process").execFileSync("/bin/ps", ["-axo", "command="], { encoding: "utf8" });\n'
-        '      return out.split("\\n").some((l) => {\n'
-        '        const exe = l.trim().split(/ +(?=[-\\/])/)[0].toLowerCase();\n'
-        '        return exe === want || exe.endsWith("\\\\" + want) || exe.endsWith("/" + want);\n'
+        '      const out = require("child_process").execFileSync("/bin/ps", ["-axo", "pid=,command="], { encoding: "utf8" });\n'
+        '      return out.split("\\n").flatMap((l) => {\n'
+        '        const m = /^\\s*(\\d+)\\s+(.*)$/.exec(l);\n'
+        '        if (!m) return [];\n'
+        '        const exe = m[2].trim().split(/ +(?=[-\\/])/)[0].toLowerCase();\n'
+        '        return exe === want || exe === bare || exe.endsWith("\\\\" + want) || exe.endsWith("/" + want) ? [Number(m[1])] : [];\n'
         '      });\n'
         '    } catch {\n'
-        '      return false;\n'
+        '      return [];\n'
         '    }\n'
         '  }\n',
     ),
     (
-        # The Forever client rewrites its font caches (_forever_/Fonts/*.slugo) when it starts, so after
-        # every game session the size check failed and the launcher asked for a repair. Skip them on macOS.
-        '  async #treeIntact(torrent) {\n'
-        '    const root = this.#settings.installDir;\n'
-        '    if (!root)\n'
-        '      return false;\n'
-        '    for (const f2 of torrent.files) {\n',
-        '  async #treeIntact(torrent) {\n'
-        '    const root = this.#settings.installDir;\n'
-        '    if (!root)\n'
-        '      return false;\n'
-        '    for (const f2 of torrent.files) {\n'
-        '      if (process.platform === "darwin" && f2.path.length >= 2 && f2.path[f2.path.length - 2] === "Fonts" && f2.path[f2.path.length - 1].endsWith(".slugo")) continue; // macOS: patched, game-rewritten font cache\n',
+        # octo-svptr.sh reports the game's macOS process id, so the pid check used on Windows works here.
+        '    const dir = this.#gameDir();\n'
+        '    if (!isLinux)\n'
+        '      return this.#running();\n',
+        '    const dir = this.#gameDir();\n'
+        '    if (!isLinux || process.platform === "darwin") // macOS: patched, the pid is known\n'
+        '      return this.#running();\n',
     ),
     (
-        'return isWindows && !!feedUrl();',
-        'return (isWindows || process.platform === "darwin") && !!feedUrl(); // macOS: patched, Forever tab via Mach9',
+        '    if (!isLinux && this.#running())\n'
+        '      return true;\n',
+        '    if ((!isLinux || process.platform === "darwin") && this.#running())\n'
+        '      return true;\n',
     ),
     (
-        '        path.join(dir, INSTALLER),\n        [...args, game],\n',
-        '        process.platform === "darwin" ? process.env.OCTO_SVPTR : path.join(dir, INSTALLER),\n'
-        '        process.platform === "darwin" ? [path.join(dir, INSTALLER), ...args, game] : [...args, game],\n',
+        '    let command = path.join(dir, INSTALLER);\n'
+        '    let argv = [...args, game];\n'
+        '    let env;\n'
+        '    if (isLinux) {\n',
+        '    let command = path.join(dir, INSTALLER);\n'
+        '    let argv = [...args, game];\n'
+        '    let env;\n'
+        '    if (process.platform === "darwin") {\n'
+        '      // macOS: patched, the Windows helper runs through octo-svptr.sh (Mach9)\n'
+        '      argv = [command, ...argv];\n'
+        '      command = process.env.OCTO_SVPTR;\n'
+        '    } else if (isLinux) {\n',
+    ),
+    (
+        '    if (isLinux && args[0] === "launch")\n',
+        '    if (isLinux && process.platform !== "darwin" && args[0] === "launch")\n',
+    ),
+    (
+        # Upstream ends a Linux client that hangs on exit with SIGKILL. Not on macOS: a directly started
+        # game shows no folder in ps, so another copy of the game could be the one that is ended.
+        '        if (isLinux)\n'
+        '          await this.#hungExit(launchedAt, exit);\n',
+        '        if (isLinux && process.platform !== "darwin")\n'
+        '          await this.#hungExit(launchedAt, exit);\n',
     ),
 ]
 

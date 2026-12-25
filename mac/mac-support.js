@@ -4,6 +4,8 @@
 // - Mach9 menu: pick which installed Mach9 runs the game (saved in the launcher's settings folder),
 //   or download Mach9 0.4.0 from Mach9's GitHub release (checked against a fixed SHA-256 and
 //   Mach9's code signature).
+// - Graphics menu: DirectX 11 (default) or, on Mach9 0.9.0 and newer, DirectX 12. The Forever tab
+//   shows the same two choices (tools/patch_renderer.py), over the "mac:launch:*" IPC channels.
 // - Help menu: save a diagnostics file (usernames removed) and open the log folder.
 "use strict";
 const electron = require("electron");
@@ -25,11 +27,17 @@ const MACH9_040 = {
   team: "WLKUUJD25W", // Mach9's Apple developer team
   dest: path.join(HOME, "Applications", "Mach9 0.4.0.app"),
 };
-const WORKS = (v) => v === MACH9_040.version; // 0.5.0+ crash the Forever client: see ISSUE
+// 0.5.0 to 0.8.1 crash the Forever client (see ISSUE); 0.9.0 and newer start it again and add Mullion.
+const HAS_MULLION = (v) => {
+  const [major, minor] = v.split(".").map((n) => parseInt(n, 10));
+  return major > 0 || minor >= 9;
+};
+const WORKS = (v) => v === MACH9_040.version || HAS_MULLION(v);
 
 process.env.WINEPREFIX ??= path.join(M9_DIR, "prefix");
 process.env.OCTO_SVPTR ??= path.join(process.resourcesPath, "octo-svptr.sh");
 const envChoice = process.env.OCTO_MACH9_APP; // set before start: wins over the menu
+const envGraphics = process.env.OCTO_GRAPHICS; // the same, for the Graphics menu
 
 // --- settings -----------------------------------------------------------------------------
 const settingsFile = () => path.join(electron.app.getPath("userData"), "mac-settings.json");
@@ -66,6 +74,12 @@ const findMach9 = () => {
     for (const n of names) {
       if (!n.endsWith(".app")) continue;
       const app = path.join(dir, n);
+      try {
+        // Cheap check first: starting plutil for every installed app is slow.
+        if (!fs.readFileSync(path.join(app, "Contents/Info.plist")).includes("app.mach9")) continue;
+      } catch {
+        continue;
+      }
       if (plistValue(app, "CFBundleIdentifier") !== "app.mach9") continue;
       found.push({ app, version: plistValue(app, "CFBundleShortVersionString") || "?" });
     }
@@ -76,14 +90,16 @@ const chosenMach9 = (found) => {
   if (envChoice) return envChoice;
   const saved = loadSettings().mach9App;
   if (saved && found.some((m) => m.app === saved)) return saved;
-  return found.find((m) => WORKS(m.version))?.app;
+  return (found.find((m) => m.version === MACH9_040.version) ?? found.find((m) => WORKS(m.version)))?.app;
 };
-const applyChoice = () => {
-  const found = findMach9();
+const applyChoice = (found = findMach9()) => {
   const app = chosenMach9(found);
   if (app) process.env.OCTO_MACH9_APP = app;
   else delete process.env.OCTO_MACH9_APP;
-  return { found, app };
+  const d3d12Possible = !!app && HAS_MULLION(plistValue(app, "CFBundleShortVersionString"));
+  const graphics = envGraphics || (d3d12Possible && loadSettings().graphics === "d3d12" ? "d3d12" : "d3d11");
+  process.env.OCTO_GRAPHICS = graphics; // read by octo-svptr.sh
+  return { found, app, graphics, d3d12Possible };
 };
 
 // --- downloading Mach9 0.4.0 --------------------------------------------------------------
@@ -168,7 +184,7 @@ async function offerDownload(reason) {
     cancelId: 1,
     message: "Download Mach9 0.4.0?",
     detail:
-      `${reason}\n\nThe game runs through Mach9 0.4.0 (Wine for Apple silicon). Newer Mach9 versions crash the ` +
+      `${reason}\n\nThe game runs through Mach9 0.4.0 (Wine for Apple silicon). Mach9 0.5.0 to 0.8.1 crash the ` +
       `Forever client (${ISSUE}).\n\nThis downloads it (${Math.round(MACH9_040.size / 1e6)} MB) from Mach9's official ` +
       `GitHub release and installs it as ~/Applications/Mach9 0.4.0.app. Any other Mach9 you have stays as it is.`,
   });
@@ -192,12 +208,13 @@ const cmdOut = (cmd, args) => {
   }
 };
 async function saveDiagnostics() {
-  const { found, app } = applyChoice();
+  const { found, app, graphics } = applyChoice();
   const user = os.userInfo().username;
   const text = [
     "Octo Launcher (Mac) diagnostics. Contains no game error reports or crash dumps.",
     `Launcher ${electron.app.getVersion()}, macOS ${cmdOut("/usr/bin/sw_vers", ["-productVersion"])}, ${cmdOut("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"])}`,
     `Mach9 in use: ${app ?? "none"}`,
+    `Graphics: ${graphics}`,
     `Mach9 found: ${found.map((m) => `${m.version} at ${m.app}`).join("; ") || "none"}`,
     `Prefix .update-timestamp: ${tail(path.join(process.env.WINEPREFIX, ".update-timestamp"), 1)}`,
     "",
@@ -218,19 +235,68 @@ async function saveDiagnostics() {
   electron.shell.showItemInFolder(file);
 }
 
-// --- menu ---------------------------------------------------------------------------------
-function refresh() {
+// --- the Forever tab's choices ------------------------------------------------------------
+const launchState = ({ found, app, graphics }) => ({
+  graphics,
+  app: app ?? "",
+  graphicsLocked: !!envGraphics,
+  mach9Locked: !!envChoice,
+  mach9: found.map((m) => ({ app: m.app, version: m.version, works: WORKS(m.version), mullion: HAS_MULLION(m.version) })),
+});
+// change: { app } or { graphics }, from the tab or a menu. Only an installed Mach9 and a known value are saved.
+const setLaunch = (change) => {
   const { found, app } = applyChoice();
+  const s = loadSettings();
+  const picked = !envChoice && found.find((m) => m.app === change?.app);
+  if (picked) {
+    s.mach9App = picked.app;
+    if (!HAS_MULLION(picked.version)) s.graphics = "d3d11";
+  }
+  if (!envGraphics && change?.graphics === "d3d11") s.graphics = "d3d11";
+  if (!envGraphics && change?.graphics === "d3d12") {
+    // DirectX 12 needs a Mach9 with Mullion: switch to one if the selected one has none.
+    const current = found.find((m) => m.app === app);
+    const usable = current && HAS_MULLION(current.version) ? current : !envChoice && found.find((m) => HAS_MULLION(m.version));
+    if (usable) {
+      s.mach9App = usable.app;
+      s.graphics = "d3d12";
+    }
+  }
+  saveSettings(s);
+  return refresh(found);
+};
+electron.ipcMain.handle("mac:launch:get", () => launchState(applyChoice()));
+electron.ipcMain.handle("mac:launch:set", (_event, change) => launchState(setLaunch(change)));
+
+// --- menu ---------------------------------------------------------------------------------
+function refresh(scanned) {
+  const state = applyChoice(scanned);
+  const { found, app, graphics, d3d12Possible } = state;
+  const pickGraphics = (value) => () => {
+    setLaunch({ graphics: value });
+    if (value === "d3d12")
+      electron.dialog.showMessageBox({
+        type: "info",
+        message: "DirectX 12 is experimental",
+        detail:
+          "Play then starts the game itself, on Mach9's Mullion, without Octo's start step (which always selects " +
+          "DirectX 11). If the game misbehaves, switch back to DirectX 11.",
+      });
+  };
+  const graphicsItem = (value, label, enabled) => ({
+    type: "radio",
+    checked: graphics === value,
+    enabled: enabled && !envGraphics,
+    label,
+    click: pickGraphics(value),
+  });
   const pick = (m) => () => {
-    const s = loadSettings();
-    s.mach9App = m.app;
-    saveSettings(s);
-    refresh();
+    setLaunch({ app: m.app });
     if (!WORKS(m.version))
       electron.dialog.showMessageBox({
         type: "warning",
         message: `Mach9 ${m.version} crashes the Forever client`,
-        detail: `Use it only for testing. Mach9 0.4.0 is the version that works (${ISSUE}).`,
+        detail: `Use it only for testing. Mach9 0.4.0 works, and so does 0.9.0 or newer (${ISSUE}).`,
       });
   };
   const mach9Items = found.length
@@ -254,7 +320,14 @@ function refresh() {
         { type: "separator" },
         { label: downloading ? "Downloading Mach9 0.4.0…" : "Download Mach9 0.4.0…", enabled: !downloading, click: () => offerDownload("") },
         { label: "Show Selected Mach9 in Finder", enabled: !!app, click: () => electron.shell.showItemInFolder(app) },
-        { label: "Rescan", click: refresh },
+        { label: "Rescan", click: () => refresh() },
+      ],
+    },
+    {
+      label: "Graphics",
+      submenu: [
+        graphicsItem("d3d11", "DirectX 11 (recommended)", true),
+        graphicsItem("d3d12", `DirectX 12 (experimental)${d3d12Possible ? "" : ", needs Mach9 0.9.0 or newer"}`, d3d12Possible),
       ],
     },
     { role: "windowMenu" },
@@ -269,7 +342,8 @@ function refresh() {
     },
   ];
   electron.Menu.setApplicationMenu(electron.Menu.buildFromTemplate(template));
-  return { found, app };
+  for (const w of electron.BrowserWindow.getAllWindows()) w.webContents?.send("mac:launch:changed", launchState(state));
+  return state;
 }
 
 applyChoice(); // before the launcher reads the environment
@@ -281,7 +355,7 @@ electron.app.whenReady().then(() => {
   if (!app)
     offerDownload(
       found.length
-        ? `You have ${found.map((m) => `Mach9 ${m.version}`).join(", ")}, but not 0.4.0.`
+        ? `You have ${found.map((m) => `Mach9 ${m.version}`).join(", ")}, but none that runs the Forever client.`
         : "Mach9 is not installed."
     );
 });
