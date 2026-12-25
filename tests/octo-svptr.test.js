@@ -118,6 +118,21 @@ test("a Config.wtf that is a symbolic link stays one", () => {
   assert.equal(gxApi(), "D3D12");
 });
 
+test("a missing DirectX line, or a missing Config.wtf, is added", () => {
+  for (const [before, after] of [
+    ['SET locale "enUS"\r\n', 'SET locale "enUS"\r\nSET GxApi "D3D12"\r\n'],
+    ['SET locale "enUS"', 'SET locale "enUS"\r\nSET GxApi "D3D12"\r\n'],
+    ['SET gxapi "D3D11"\r\n', 'SET GxApi "D3D12"\r\n'],
+    [null, 'SET GxApi "D3D12"\r\n'],
+  ]) {
+    fs.rmSync(CONFIG);
+    fs.rmSync(OPENED, { force: true });
+    if (before !== null) fs.writeFileSync(CONFIG, before);
+    assert.deepEqual(run("launch", { version: "0.9.0-rc.1", graphics: "d3d12" }), STARTED);
+    assert.equal(fs.readFileSync(CONFIG, "utf8"), after);
+  }
+});
+
 test("a locked Config.wtf stops DirectX 12, not DirectX 11", () => {
   fs.chmodSync(path.dirname(CONFIG), 0o555);
   try {

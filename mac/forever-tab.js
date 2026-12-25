@@ -38,7 +38,7 @@ const MacMach9Installer = () => {
   const [versions, setVersions] = reactExports.useState(null);
   const [install, setInstall] = reactExports.useState(null);
   const show = (wanted) => {
-    setGraphics(wanted);
+    if (wanted || !macInstall) setGraphics(wanted); // reopened during an install: keep its DirectX, for Try again
     setOpen(true);
   };
   reactExports.useEffect(() => {

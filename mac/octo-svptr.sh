@@ -115,12 +115,20 @@ if [ "$GFX" = d3d12 ] && [ "${starts:-0}" -lt 2 ]; then
 	GFX=d3d11
 fi
 api=D3D11; if [ "$GFX" = d3d12 ]; then api=D3D12; fi
-if [ -f "$cfg" ]; then
-	# readlink: sed -i does not edit through a symbolic link.
-	if ! sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "'$api'"/' "$(readlink -f "$cfg")" 2>>"$LOG"; then
-		if [ $api = D3D12 ]; then refuse "could not write WTF/Config.wtf"; fi
-		log "could not write WTF/Config.wtf"
+set_gxapi() {  # changes the GxApi line, or adds it when the line or the whole file is missing
+	if grep -qi '^SET GxApi "' "$cfg" 2>/dev/null; then
+		# readlink: sed -i does not edit through a symbolic link.
+		sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "'$api'"/I' "$(readlink -f "$cfg")"
+	else
+		mkdir -p "${cfg%/*}" || return 1
+		# The file's last line may have no line break.
+		if [ -n "$(tail -c 1 "$cfg" 2>/dev/null)" ]; then printf '\r\n' >>"$cfg" || return 1; fi
+		printf 'SET GxApi "%s"\r\n' $api >>"$cfg"
 	fi
+}
+if ! set_gxapi 2>>"$LOG"; then
+	if [ $api = D3D12 ]; then refuse "could not write WTF/Config.wtf"; fi
+	log "could not write WTF/Config.wtf"
 fi
 
 # How Mach9 draws the game. DirectX 11: hide DirectX 12, and ask for DXMT where Mullion is the default.
