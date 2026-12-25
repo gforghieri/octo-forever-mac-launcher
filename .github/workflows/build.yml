@@ -26,6 +26,18 @@ jobs:
       - name: Build
         run: tools/build.sh --dist dist
 
+      - name: Test
+        run: tools/test.sh
+        timeout-minutes: 5
+
+      # The build always uses Octo's newest launcher, so a tag can name an older version.
+      - name: Check that the tag names the launcher version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          ver="${GITHUB_REF_NAME#v}"; ver="${ver%-mac*}"
+          ls dist
+          [ -f "dist/Octo-Launcher-mac-$ver.zip" ] || { echo "::error::$GITHUB_REF_NAME does not match the launcher version that was built"; exit 1; }
+
       - uses: actions/upload-artifact@v4
         with:
           name: Octo-Launcher-mac

@@ -31,10 +31,9 @@ Addons go in `_forever_/Interface/AddOns`.
 | Mach9 | DirectX 11 | DirectX 12 |
 |---|---|---|
 | 0.4.0 (recommended) | Works | No |
-| 0.5.0 to 0.8.1 | Crashes at start ([athei/mach9#357](https://github.com/athei/mach9/issues/357)) | No |
 | [0.9.0-rc.1](https://github.com/athei/mach9/releases/tag/v0.9.0-rc.1) (test version, macOS 27) | Works | Experimental |
 
-Pick both under **Play with** on the **Forever** tab. Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start. **Install Mach9 versions** there downloads other versions, including new ones as Mach9 releases them. Each is checked (checksum and signature) and installed next to the others in `~/Applications`. If Mach9 offers to update itself, click **Skip This Version**.
+Pick both under **Play with** on the **Forever** tab. Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start. **Install Mach9 versions** there downloads other versions, including new ones as Mach9 releases them (not 0.5.0 to 0.8.1: they [crash the game](https://github.com/athei/mach9/issues/357)). Each is checked (checksum and signature) and installed next to the others in `~/Applications`. If Mach9 offers to update itself, click **Skip This Version**.
 
 ## Problems
 
@@ -52,6 +51,14 @@ cd octo-forever-mac-launcher && ./tools/build.sh
 
 `build.sh` downloads Octo's official Linux launcher, patches it for macOS (News and Forever tabs only)
 and installs it to `~/Applications`. `--dist dist` builds the release zip instead.
+
+| Folder | What is in it |
+|---|---|
+| `mac/` | The Mac code: choosing Mach9 (`mach9.js`), installing it (`mach9-install.js`), menu bar and diagnostics (`mac-support.js`), the Forever tab (`forever-tab.js`), starting the game (`octo-svptr.sh`) |
+| `tools/` | Build scripts, and the patches to Octo's launcher |
+| `tests/` | Tests for `mac/`: run `tools/test.sh`. GitHub runs them on every pull request |
+
+To release, push a tag with the launcher version, like `v1.6.1-mac2`.
 
 ## Licenses
 

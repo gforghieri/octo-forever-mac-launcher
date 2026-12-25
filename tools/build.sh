@@ -8,8 +8,9 @@
 # Downloads the Linux AppImage from dl.octowow.st (checked against the sha512 in Octo's own
 # latest-linux.yml), takes the launcher code out of it, patches it for macOS (tools/patch_main.py),
 # wraps it in the matching Electron for Apple silicon (checked against Electron's SHASUMS256.txt),
-# makes it Forever-only (tools/patch_renderer.py), adds mac/ (Mach9 support, the script that starts the game) and a self-contained aria2c, and installs it as
-# ~/Applications/Octo Launcher.app (the old copy goes to the Trash).
+# makes it Forever-only (tools/patch_renderer.py), adds mac/ (Mach9 support, the script that starts the
+# game) and a self-contained aria2c, and installs it as ~/Applications/Octo Launcher.app (the old copy
+# goes to the Trash).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -95,9 +96,8 @@ fi
 
 python3 -I "$TOOLS/patch_main.py" "$R/app/out/main/index.js"
 python3 -I "$TOOLS/patch_renderer.py" "$R/app/out/renderer"
-install -m 644 "$MAC/mac-support.js" "$R/app/out/main/"
+install -m 644 "$MAC/mac-support.js" "$MAC/mach9.js" "$MAC/mach9-install.js" "$R/app/out/main/"
 install -m 755 "$MAC/octo-svptr.sh" "$R/"
-install -m 644 "$MAC/octo-mach9.sh" "$R/"
 
 # The launcher runs app/resources/aria2c (the app is unpackaged Electron).
 mkdir -p "$R/app/resources" "$R/licenses"
