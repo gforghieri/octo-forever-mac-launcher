@@ -3,7 +3,7 @@
 Octo's launcher for the **Forever** client, running natively on Apple silicon Macs.
 The game runs through [Mach9](https://github.com/athei/mach9) (Wine). No Windows or virtual machine needed.
 
-<p><img src="docs/forever.png" alt="Forever tab in launcher 1.6.1" width="49%"></p>
+<p><img src="docs/forever.png" alt="Forever tab in launcher 1.6.1" width="49%"> <img src="docs/mach9-install.png" alt="Installing a Mach9 version in the launcher" width="49%"></p>
 
 A community project, not supported by Octo: report Mac problems in [Issues](../../issues).
 
@@ -17,7 +17,7 @@ A community project, not supported by Octo: report Mac problems in [Issues](../.
    xattr -dr com.apple.quarantine "/Applications/Octo Launcher.app"
    ```
    Or open the app, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
-3. Open the launcher and accept the **Mach9 0.4.0** download (200 MB, from Mach9's official release).
+3. Open the launcher. It asks which Mach9 to install: pick **0.4.0** (200 MB, from Mach9's official release).
 
 ## Play
 
@@ -30,11 +30,11 @@ Addons go in `_forever_/Interface/AddOns`.
 
 | Mach9 | DirectX 11 | DirectX 12 |
 |---|---|---|
-| 0.4.0 (recommended, the one the launcher downloads) | Works | No |
+| 0.4.0 (recommended) | Works | No |
 | 0.5.0 to 0.8.1 | Crashes at start ([athei/mach9#357](https://github.com/athei/mach9/issues/357)) | No |
 | [0.9.0-rc.1](https://github.com/athei/mach9/releases/tag/v0.9.0-rc.1) (test version, macOS 27) | Works | Experimental |
 
-Pick both under **Play with** on the **Forever** tab. To add another version, put it next to 0.4.0 in **Applications** under its own name, such as `Mach9 0.9.0-rc.1.app`. If Mach9 offers to update itself, click **Skip This Version**.
+Pick both under **Play with** on the **Forever** tab. Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start. **Install Mach9 versions** there downloads other versions, including new ones as Mach9 releases them. Each is checked (checksum and signature) and installed next to the others in `~/Applications`. If Mach9 offers to update itself, click **Skip This Version**.
 
 ## Problems
 

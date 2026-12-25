@@ -1,9 +1,10 @@
 // macOS support for OctoLauncher (community Mac build), loaded from the top of out/main/index.js.
 // - Points the launcher at the script that runs the Forever client's helper under Mach9, and at Mach9's
 //   Wine prefix. (This build supports only the Forever client: see tools/patch_renderer.py.)
-// - Mach9 menu: pick which installed Mach9 runs the game (saved in the launcher's settings folder),
-//   or download Mach9 0.4.0 from Mach9's GitHub release (checked against a fixed SHA-256 and
-//   Mach9's code signature).
+// - Mach9 menu: pick which installed Mach9 runs the game (saved in the launcher's settings folder).
+// - Installs Mach9 versions from Mach9's GitHub releases, each as its own app in ~/Applications (checked
+//   against the release's SHA-256 and Mach9's code signature). The install window is in
+//   tools/patch_renderer.py and talks to this file over the "mac:mach9:*" IPC channels.
 // - Graphics menu: DirectX 11 (default) or, on Mach9 0.9.0 and newer, DirectX 12. The Forever tab
 //   shows the same two choices (tools/patch_renderer.py), over the "mac:launch:*" IPC channels.
 // - Help menu: save a diagnostics file (usernames removed) and open the log folder.
@@ -19,20 +20,21 @@ const HOME = os.homedir();
 const M9_DIR = path.join(HOME, "Library/Application Support/app.mach9");
 const LOG_DIR = path.join(HOME, "Library/Logs/Octo Launcher Mac");
 const ISSUE = "https://github.com/athei/mach9/issues/357";
-const MACH9_040 = {
-  version: "0.4.0",
-  url: "https://github.com/athei/mach9/releases/download/v0.4.0/Mach9.dmg",
-  sha256: "3b5dd83ee7b08d55e6c4a84dabb32db994dc6a5bfb2a1500fb50d0b45436e6d9",
-  size: 200499232,
-  team: "WLKUUJD25W", // Mach9's Apple developer team
-  dest: path.join(HOME, "Applications", "Mach9 0.4.0.app"),
-};
+const RELEASES = "https://github.com/athei/mach9/releases";
+const RELEASES_API = "https://api.github.com/repos/athei/mach9/releases?per_page=30";
+const MACH9_TEAM = "WLKUUJD25W"; // Mach9's Apple developer team
+const RECOMMENDED = "0.4.0";
+// The versions tested with the Forever client. Newer ones are read from Mach9's release list.
+const TESTED = [
+  { version: "0.4.0", size: 200499232, sha256: "3b5dd83ee7b08d55e6c4a84dabb32db994dc6a5bfb2a1500fb50d0b45436e6d9" },
+  { version: "0.9.0-rc.1", size: 312396266, sha256: "3112852cea94e0b5240fc9390fb2367284098231caa7aac559a0a9e386d1b8af" },
+];
 // 0.5.0 to 0.8.1 crash the Forever client (see ISSUE); 0.9.0 and newer start it again and add Mullion.
 const HAS_MULLION = (v) => {
   const [major, minor] = v.split(".").map((n) => parseInt(n, 10));
   return major > 0 || minor >= 9;
 };
-const WORKS = (v) => v === MACH9_040.version || HAS_MULLION(v);
+const WORKS = (v) => v === RECOMMENDED || HAS_MULLION(v);
 
 process.env.WINEPREFIX ??= path.join(M9_DIR, "prefix");
 process.env.OCTO_SVPTR ??= path.join(process.resourcesPath, "octo-svptr.sh");
@@ -90,7 +92,7 @@ const chosenMach9 = (found) => {
   if (envChoice) return envChoice;
   const saved = loadSettings().mach9App;
   if (saved && found.some((m) => m.app === saved)) return saved;
-  return (found.find((m) => m.version === MACH9_040.version) ?? found.find((m) => WORKS(m.version)))?.app;
+  return (found.find((m) => m.version === RECOMMENDED) ?? found.find((m) => WORKS(m.version)))?.app;
 };
 const applyChoice = (found = findMach9()) => {
   const app = chosenMach9(found);
@@ -102,94 +104,237 @@ const applyChoice = (found = findMach9()) => {
   return { found, app, graphics, d3d12Possible };
 };
 
-// --- downloading Mach9 0.4.0 --------------------------------------------------------------
-let downloading = false;
-const run = (cmd, args) =>
-  new Promise((resolve, reject) =>
-    execFile(cmd, args, { maxBuffer: 1 << 24 }, (err, stdout, stderr) =>
-      err ? reject(new Error(`${path.basename(cmd)}: ${String(stderr || err.message).trim()}`)) : resolve(String(stdout))
-    )
-  );
-const progress = (v) => {
-  for (const w of electron.BrowserWindow.getAllWindows()) w.setProgressBar(v);
+// --- installing Mach9 versions ------------------------------------------------------------
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+const dmgUrl = (version) => `${RELEASES}/download/v${version}/Mach9.dmg`;
+// Newest first; a test version ("0.9.0-rc.1") comes after its final version.
+const newestFirst = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
+  if (a.includes("-") !== b.includes("-")) return a.includes("-") ? 1 : -1;
+  return b.localeCompare(a, "en", { numeric: true });
 };
+const osAtLeast = (need) => {
+  const [have, want] = [process.getSystemVersion(), need].map((v) => v.split(".").map(Number));
+  return have[0] !== want[0] ? have[0] > want[0] : (have[1] || 0) >= (want[1] || 0);
+};
+const minOS = (version) => (HAS_MULLION(version) ? "27.0" : "26.4");
 
-async function downloadMach9() {
-  if (downloading) return;
-  downloading = true;
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "octo-mach9-"));
-  const dmg = path.join(tmp, "Mach9.dmg");
-  const mnt = path.join(tmp, "mnt");
-  let mounted = false;
-  try {
-    const res = await fetch(MACH9_040.url);
-    if (!res.ok || !res.body) throw new Error(`download failed: HTTP ${res.status}`);
-    const hash = crypto.createHash("sha256");
-    const out = fs.createWriteStream(dmg);
-    let got = 0;
-    for await (const chunk of res.body) {
-      hash.update(chunk);
-      got += chunk.length;
-      if (!out.write(chunk)) await new Promise((r) => out.once("drain", r));
-      progress(got / MACH9_040.size);
+let published = []; // from Mach9's release list; the tested versions keep the values above
+let publishedAt = 0;
+async function versions() {
+  let offline = false;
+  if (Date.now() - publishedAt > 10 * 60_000) {
+    try {
+      const res = await fetch(RELEASES_API, {
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "mach9-installer" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      published = (await res.json()).flatMap((r) => {
+        const version = String(r.tag_name).replace(/^v/, "");
+        const dmg = r.assets?.find((a) => a.name === "Mach9.dmg");
+        const sha256 = /^sha256:([0-9a-f]{64})$/.exec(dmg?.digest ?? "")?.[1];
+        if (r.draft || !VERSION.test(version) || !sha256 || !(dmg.size > 0)) return [];
+        return newestFirst(version, RECOMMENDED) > 0 ? [] : [{ version, size: dmg.size, sha256 }]; // none older than 0.4.0
+      });
+      publishedAt = Date.now();
+    } catch {
+      offline = true;
     }
-    await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
-    if (hash.digest("hex") !== MACH9_040.sha256) throw new Error("the download does not match Mach9 0.4.0's published SHA-256");
-    progress(2); // indeterminate while copying
+  }
+  const list = [...TESTED, ...published.filter((p) => !TESTED.some((t) => t.version === p.version))];
+  list.sort((a, b) => (b.version === RECOMMENDED) - (a.version === RECOMMENDED) || newestFirst(a.version, b.version));
+  return { offline, list };
+}
+
+// What the install window shows: null, or { version, stage, size, got, speed, error, app, selected, graphics }.
+// stage: download, check, copy, verify, done or error.
+let install = null;
+let abort = null; // set while a download can be cancelled
+let cleanup = null; // set while there is something to undo
+let child = null;
+const installing = () => !!install && !["done", "error"].includes(install.stage);
+const broadcast = (channel, data) => {
+  for (const w of electron.BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, data);
+};
+const setInstall = (next) => {
+  install = next;
+  broadcast("mac:mach9:install", install);
+  const bar = !installing() ? -1 : install.stage === "download" ? install.got / install.size : 2; // 2: indeterminate
+  for (const w of electron.BrowserWindow.getAllWindows()) w.setProgressBar(bar);
+};
+const run = (cmd, args) =>
+  new Promise((resolve, reject) => {
+    child = execFile(cmd, args, { maxBuffer: 1 << 24 }, (err, stdout, stderr) => {
+      child = null;
+      if (err) reject(new Error(`${path.basename(cmd)}: ${String(stderr || err.message).trim()}`));
+      else resolve(String(stdout) + String(stderr)); // codesign -dv prints to stderr
+    });
+  });
+
+async function download({ version, size, sha256 }, file) {
+  const stop = (abort = new AbortController());
+  const hash = crypto.createHash("sha256");
+  const out = await fs.promises.open(file, "w");
+  let got = 0;
+  let speed = 0;
+  let last = { at: Date.now(), got: 0 };
+  let heard = Date.now();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    if (now - heard > 60_000) return stop.abort(new Error("the download stopped: no data for a minute"));
+    const rate = ((got - last.got) * 1000) / (now - last.at);
+    speed = speed ? speed * 0.8 + rate * 0.2 : rate;
+    last = { at: now, got };
+    setInstall({ ...install, got, speed });
+  }, 300);
+  try {
+    const res = await fetch(dmgUrl(version), { signal: stop.signal });
+    if (!res.ok || !res.body) throw new Error(`the download failed: HTTP ${res.status}`);
+    for await (const chunk of res.body) {
+      heard = Date.now();
+      got += chunk.length;
+      if (got > size) throw new Error("the download is larger than the published file");
+      hash.update(chunk);
+      await out.writeFile(chunk);
+    }
+  } catch (e) {
+    // While reading, Node 18 throws a plain AbortError for any abort: use the reason, to tell a stall from Cancel.
+    throw stop.signal.aborted ? stop.signal.reason : e;
+  } finally {
+    clearInterval(timer);
+    abort = null;
+    await out.close();
+  }
+  setInstall({ ...install, stage: "check", got });
+  if (hash.digest("hex") !== sha256) throw new Error("the download does not match the SHA-256 Mach9 published");
+}
+
+async function installMach9(version, graphics) {
+  if (installing()) return;
+  const item = (await versions()).list.find((v) => v.version === version);
+  if (!item || installing()) return;
+  const dir = path.join(HOME, "Applications");
+  const dest = path.join(dir, `Mach9 ${version}.app`);
+  const staged = path.join(dir, `.Mach9 ${version}.app.part`);
+  let tmp = "";
+  let mnt = "";
+  let mounted = false;
+  cleanup = () => {
+    cleanup = null;
+    child?.kill();
+    try {
+      if (mounted) execFileSync("/usr/bin/hdiutil", ["detach", "-force", mnt], { stdio: "ignore" });
+    } catch {}
+    for (const p of [tmp, staged]) {
+      try {
+        if (p) fs.rmSync(p, { recursive: true, force: true });
+      } catch {}
+    }
+  };
+  setInstall({ version, stage: "download", size: item.size, got: 0, speed: 0 });
+  let end;
+  try {
+    refresh();
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "octo-mach9-"));
+    mnt = path.join(tmp, "mnt");
+    const dmg = path.join(tmp, "Mach9.dmg");
+    if (!osAtLeast(minOS(version))) throw new Error(`Mach9 ${version} needs macOS ${minOS(version)} or newer`);
+    const disk = fs.statfsSync(HOME);
+    // The disk image, the app unpacked from it (four to five times that), and some room.
+    if (disk.bavail * disk.bsize < item.size * 6) throw new Error(`not enough free disk space: about ${Math.ceil((item.size * 6) / 1e9)} GB is needed`);
+    await download(item, dmg);
 
     fs.mkdirSync(mnt);
-    await run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt, dmg]);
     mounted = true;
+    await run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt, dmg]);
     const src = path.join(mnt, "Mach9.app");
-    const staged = path.join(path.dirname(MACH9_040.dest), ".Mach9 0.4.0.app.part");
-    fs.mkdirSync(path.dirname(MACH9_040.dest), { recursive: true });
+    const needs = plistValue(src, "LSMinimumSystemVersion");
+    if (needs && !osAtLeast(needs)) throw new Error(`Mach9 ${version} needs macOS ${needs} or newer`);
+
+    setInstall({ ...install, stage: "copy" });
+    fs.mkdirSync(dir, { recursive: true });
     fs.rmSync(staged, { recursive: true, force: true });
     await run("/usr/bin/ditto", [src, staged]);
+
+    setInstall({ ...install, stage: "verify" });
     await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged]);
-    // codesign -dv prints to stderr.
-    const sig = await new Promise((r) => execFile("/usr/bin/codesign", ["-dv", staged], (_e, o, er) => r(String(o) + String(er))));
-    if (!sig.includes(`TeamIdentifier=${MACH9_040.team}`)) throw new Error("the app is not signed by Mach9's developer");
-    if (plistValue(staged, "CFBundleShortVersionString") !== MACH9_040.version) throw new Error("the app is not Mach9 0.4.0");
-    if (fs.existsSync(MACH9_040.dest)) await electron.shell.trashItem(MACH9_040.dest);
-    fs.renameSync(staged, MACH9_040.dest);
-
-    const s = loadSettings();
-    s.mach9App = MACH9_040.dest;
-    saveSettings(s);
-    refresh();
-    electron.dialog.showMessageBox({
-      type: "info",
-      message: "Mach9 0.4.0 is installed",
-      detail: `Installed to ${MACH9_040.dest.replace(HOME, "~")}. Press Play to start the game.`,
-    });
+    const signature = await run("/usr/bin/codesign", ["-dv", staged]);
+    if (!signature.split("\n").includes(`TeamIdentifier=${MACH9_TEAM}`)) throw new Error("the app is not signed by Mach9's developer");
+    if (plistValue(staged, "CFBundleIdentifier") !== "app.mach9" || plistValue(staged, "CFBundleShortVersionString") !== version)
+      throw new Error(`the app is not Mach9 ${version}`);
+    if (fs.existsSync(dest)) {
+      if ((await run("/bin/ps", ["-axo", "command="])).includes(`${dest}/`)) throw new Error(`"Mach9 ${version}.app" is in use: quit the game and Mach9 first`);
+      await electron.shell.trashItem(dest); // for example one that updated itself to another version
+    }
+    fs.renameSync(staged, dest);
+    end = { ...install, stage: "done", app: dest };
   } catch (e) {
-    electron.dialog.showMessageBox({
-      type: "error",
-      message: "Mach9 0.4.0 could not be installed",
-      detail: `${e.message}\n\nYou can also download it yourself: ${MACH9_040.url}\nThen put Mach9.app in Applications as "Mach9 0.4.0.app".`,
-    });
-  } finally {
-    if (mounted) await run("/usr/bin/hdiutil", ["detach", "-force", mnt]).catch(() => {});
-    fs.rmSync(tmp, { recursive: true, force: true });
-    progress(-1);
-    downloading = false;
+    // Cancelled: back to the list of versions.
+    end = e.name === "AbortError" ? null : { ...install, stage: "error", failedAt: install.stage, error: e.cause?.message ?? e.message };
   }
+  cleanup?.();
+  if (end?.app) {
+    // Use the new version from the next Play on, unless it is one that crashes the game.
+    let state = applyChoice();
+    try {
+      if (WORKS(version)) {
+        state = setLaunch({ app: dest });
+        if (graphics === "d3d12") state = setLaunch({ graphics });
+      }
+    } catch (e) {
+      console.error("Mach9 is installed, but could not be selected:", e); // the window then says it is not selected
+    }
+    end = { ...end, selected: state.app === dest, graphics: state.graphics };
+  }
+  setInstall(end);
+  refresh();
 }
 
-async function offerDownload(reason) {
-  const { response } = await electron.dialog.showMessageBox({
-    type: "question",
-    buttons: ["Download", "Not now"],
-    defaultId: 0,
-    cancelId: 1,
-    message: "Download Mach9 0.4.0?",
-    detail:
-      `${reason}\n\nThe game runs through Mach9 0.4.0 (Wine for Apple silicon). Mach9 0.5.0 to 0.8.1 crash the ` +
-      `Forever client (${ISSUE}).\n\nThis downloads it (${Math.round(MACH9_040.size / 1e6)} MB) from Mach9's official ` +
-      `GitHub release and installs it as ~/Applications/Mach9 0.4.0.app. Any other Mach9 you have stays as it is.`,
+const installerState = async () => {
+  const { offline, list } = await versions();
+  const { found, app } = applyChoice();
+  return {
+    offline,
+    locked: !!envChoice,
+    list: list.map(({ version, size }) => {
+      const have = found.filter((m) => m.version === version);
+      return {
+        version,
+        size,
+        recommended: version === RECOMMENDED,
+        tested: TESTED.some((t) => t.version === version),
+        works: WORKS(version),
+        mullion: HAS_MULLION(version),
+        minOS: minOS(version),
+        osOK: osAtLeast(minOS(version)),
+        app: have[0]?.app ?? "",
+        inUse: have.some((m) => m.app === app),
+      };
+    }),
+  };
+};
+electron.ipcMain.handle("mac:mach9:versions", installerState);
+electron.ipcMain.handle("mac:mach9:get", () => install);
+electron.ipcMain.handle("mac:mach9:start", (_event, version, graphics) => {
+  installMach9(version, graphics).catch((e) => {
+    if (install?.stage !== "done") setInstall({ ...install, version, stage: "error", failedAt: install?.stage, error: e.message });
   });
-  if (response === 0) downloadMach9();
-}
+});
+electron.ipcMain.handle("mac:mach9:cancel", () => abort?.abort());
+electron.ipcMain.handle("mac:mach9:reset", () => {
+  if (!installing()) setInstall(null);
+});
+electron.ipcMain.handle("mac:mach9:page", (_event, version) => {
+  if (VERSION.test(version)) electron.shell.openExternal(`${RELEASES}/tag/v${version}`);
+});
+electron.app.on("will-quit", () => cleanup?.());
+
+const openInstaller = () => {
+  electron.BrowserWindow.getAllWindows()[0]?.show();
+  broadcast("mac:mach9:open");
+};
 
 // --- diagnostics --------------------------------------------------------------------------
 const tail = (file, lines) => {
@@ -279,8 +424,8 @@ function refresh(scanned) {
         type: "info",
         message: "DirectX 12 is experimental",
         detail:
-          "Play then starts the game itself, on Mach9's Mullion, without Octo's start step (which always selects " +
-          "DirectX 11). If the game misbehaves, switch back to DirectX 11.",
+          "It runs on Mach9's Mullion. Octo starts a newly installed client with DirectX 11 the first two times, " +
+          "whatever you pick here. If the game misbehaves, switch back to DirectX 11.",
       });
   };
   const graphicsItem = (value, label, enabled) => ({
@@ -318,7 +463,7 @@ function refresh(scanned) {
         ...(envChoice ? [{ label: "Set by OCTO_MACH9_APP", enabled: false }] : []),
         ...mach9Items,
         { type: "separator" },
-        { label: downloading ? "Downloading Mach9 0.4.0…" : "Download Mach9 0.4.0…", enabled: !downloading, click: () => offerDownload("") },
+        { label: installing() ? `Installing Mach9 ${install.version}…` : "Install Mach9 Versions…", click: openInstaller },
         { label: "Show Selected Mach9 in Finder", enabled: !!app, click: () => electron.shell.showItemInFolder(app) },
         { label: "Rescan", click: () => refresh() },
       ],
@@ -342,20 +487,14 @@ function refresh(scanned) {
     },
   ];
   electron.Menu.setApplicationMenu(electron.Menu.buildFromTemplate(template));
-  for (const w of electron.BrowserWindow.getAllWindows()) w.webContents?.send("mac:launch:changed", launchState(state));
+  broadcast("mac:launch:changed", launchState(state));
   return state;
 }
 
 applyChoice(); // before the launcher reads the environment
 electron.app.whenReady().then(() => {
-  const { found, app } = refresh();
+  refresh(); // with no usable Mach9, the Forever tab opens the install window
   electron.app.on("browser-window-focus", () => {
-    if (!downloading) refresh();
+    if (!installing()) refresh();
   });
-  if (!app)
-    offerDownload(
-      found.length
-        ? `You have ${found.map((m) => `Mach9 ${m.version}`).join(", ")}, but none that runs the Forever client.`
-        : "Mach9 is not installed."
-    );
 });

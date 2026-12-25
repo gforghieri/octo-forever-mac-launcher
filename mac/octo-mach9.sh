@@ -2,7 +2,7 @@
 # Wine prefix matching that Mach9's Wine.
 #
 # Which Mach9: OCTO_MACH9_APP (the launcher sets it from its Mach9 menu), else "Mach9 0.4.0.app" in
-# ~/Applications or /Applications. Mach9 0.5.0 and newer stop the Forever client with a breakpoint
+# ~/Applications or /Applications. Mach9 0.5.0 to 0.8.1 stop the Forever client with a breakpoint
 # in Wow_loader.dll (https://github.com/athei/mach9/issues/357), so 0.4.0 is the default.
 
 M9_DIR="$HOME/Library/Application Support/app.mach9"
