@@ -52,3 +52,11 @@ m9_prefix_sync() {
 	WINEDEBUG=-all "$WINE" wineboot -u >/dev/null 2>&1
 	"$WINESERVER" -w 2>/dev/null   # until the session it started has ended
 }
+
+# Mach9 0.9.0 and newer: Mullion is there, and is the default for the 64-bit game client.
+m9_has_mullion() {
+	local major="${1%%.*}" rest="${1#*.}"
+	local minor="${rest%%.*}"
+	case "$major$minor" in ''|*[!0-9]*) return 1 ;; esac
+	[ "$major" -gt 0 ] || [ "$minor" -ge 9 ]
+}

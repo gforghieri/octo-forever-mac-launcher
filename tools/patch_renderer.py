@@ -9,6 +9,7 @@ everything that belongs to the 1.12 client:
 - in Settings: the 1.12 install location, download mirror, "Verify game files", "Clean WDB" and the
   Windows-only "Allow through antivirus". Log file, tray, download sharing and crash reports stay.
 The launcher opens on the Forever tab, and the Forever tab says where the Forever client's addons go.
+Above its Play button the tab offers DirectX 11 or 12 and the Mach9 version (mac/mac-support.js).
 Each anchor must match exactly once, or nothing is written.
 """
 import glob
@@ -18,8 +19,73 @@ import sys
 MARK = "/* macOS build (patched): Forever-only */"
 NOTE = "Addons for the Forever client go in its _forever_/Interface/AddOns folder."
 
+# The choices above the Forever tab's Play button. State and saving are in mac/mac-support.js.
+# Inline styles: the compiled stylesheet only has the classes Octo's own UI uses.
+LAUNCH_OPTIONS = """const MacLaunchOptions = () => {
+  const ipc = window.electron.ipcRenderer;
+  const [s, setS] = reactExports.useState(null);
+  reactExports.useEffect(() => {
+    ipc.invoke("mac:launch:get").then(setS);
+    ipc.on("mac:launch:changed", (_event, state) => setS(state));
+    return () => ipc.removeAllListeners("mac:launch:changed");
+  }, []);
+  if (!s) return null;
+  const change = (c) => ipc.invoke("mac:launch:set", c).then(setS);
+  const current = s.mach9.find((m) => m.app === s.app);
+  const mullion = current?.mullion ? current : s.mach9.find((m) => m.mullion);
+  const option = (value, title, detail, enabled) => {
+    const on = s.graphics === value;
+    return jsxs("button", {
+      type: "button",
+      disabled: !enabled,
+      "aria-pressed": on,
+      onClick: () => change({ graphics: value }),
+      style: {
+        flex: 1,
+        textAlign: "left",
+        padding: "8px 12px",
+        borderRadius: 6,
+        cursor: enabled ? "pointer" : "default",
+        opacity: enabled || on ? 1 : 0.5,
+        border: on ? "2px solid #5aa7ff" : "2px solid rgba(255,255,255,0.18)",
+        background: on ? "rgba(90,167,255,0.18)" : "rgba(0,0,0,0.25)"
+      },
+      children: [
+        jsx("div", { style: { fontWeight: 700 }, children: (on ? "\\u25cf " : "\\u25cb ") + title }),
+        jsx("div", { className: "s1 text-blueGray", children: detail })
+      ]
+    });
+  };
+  const label = (m) => "Mach9 " + m.version + (!m.works ? " (crashes the game)" : m.version === "0.4.0" ? " (recommended)" : m.version.includes("-") ? " (test version)" : "");
+  return jsxs("div", { style: { marginTop: "auto" }, className: "flex flex-col gap-2", children: [
+    jsxs("div", { className: "flex items-center gap-3", children: [
+      jsx("span", { className: "tw-color", children: "Play with" }),
+      jsx("span", { style: { flexGrow: 1 } }),
+      jsx("select", {
+        "aria-label": "Mach9 version",
+        value: s.app,
+        disabled: s.mach9Locked || s.mach9.length === 0,
+        onChange: (e2) => change({ app: e2.currentTarget.value }),
+        style: { background: "#1b1d24", color: "#fff", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 4, padding: "2px 8px" },
+        children: s.mach9.length ? s.mach9.map((m) => jsx("option", { value: m.app, children: label(m) }, m.app)) : jsx("option", { value: "", children: "No Mach9 found" })
+      })
+    ] }),
+    jsxs("div", { className: "flex gap-3", children: [
+      option("d3d11", "DirectX 11", "Recommended. The stable choice.", !s.graphicsLocked),
+      option("d3d12", "DirectX 12", mullion ? "Experimental. Uses Mach9 " + mullion.version + "." : "Needs Mach9 0.9.0 or newer (not installed).", !s.graphicsLocked && !!mullion)
+    ] })
+  ] });
+};
+"""
+
 # (old, new): plain replacements.
 REPLACEMENTS = [
+    ("const ForeverTab = () => {\n", LAUNCH_OPTIONS + "const ForeverTab = () => {\n"),
+    (
+        '/* @__PURE__ */ jsxs("div", { className: "mt-auto flex items-end gap-3", children: [',
+        '/* @__PURE__ */ jsx(MacLaunchOptions, {}),\n'
+        '    /* @__PURE__ */ jsxs("div", { className: "flex items-end gap-3", children: [',
+    ),
     (
         "const Tabs = {\n  news: NewsTab,\n  tweaks: TweaksTab,\n  addons: AddonsTab,\n  mods: ModsTab,\n  forever: ForeverTab\n};",
         f"const Tabs = {MARK} {{ news: NewsTab, forever: ForeverTab }};",
