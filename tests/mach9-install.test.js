@@ -81,7 +81,7 @@ const failed = (state, stage, error) => {
 test("the list has the tested and the published versions, without those that crash", async () => {
   const { list, offline } = await invoke("mac:mach9:versions");
   assert.equal(offline, false);
-  assert.deepEqual(list.map((v) => [v.version, v.recommended, v.tested]), [["0.4.0", true, true], [VERSION, false, false], ["0.9.0-rc.1", false, true]]);
+  assert.deepEqual(list.map((v) => [v.version, v.recommended, v.tested]), [["0.4.0", true, true], [VERSION, false, false], ["0.9.0", false, true], ["0.9.0-rc.1", false, true]]);
 });
 
 test("installs and selects the version", async () => {

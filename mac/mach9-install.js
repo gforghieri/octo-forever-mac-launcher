@@ -16,18 +16,12 @@ const TEAM = "WLKUUJD25W"; // Mach9's Apple developer team
 // The versions tested with the Forever client. Newer ones are read from Mach9's release list.
 const TESTED = [
   { version: "0.4.0", size: 200499232, sha256: "3b5dd83ee7b08d55e6c4a84dabb32db994dc6a5bfb2a1500fb50d0b45436e6d9" },
+  { version: "0.9.0", size: 308516171, sha256: "da5b06ff8cd7caaba5df23354dc4bdb0cf422bde7fa031d191e4b5db8a275009" },
   { version: "0.9.0-rc.1", size: 312396266, sha256: "3112852cea94e0b5240fc9390fb2367284098231caa7aac559a0a9e386d1b8af" },
 ];
 
 // --- versions -----------------------------------------------------------------------------
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
-// Newest first; a test version ("0.9.0-rc.1") comes after its final version.
-const newestFirst = (a, b) => {
-  const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
-  if (a.includes("-") !== b.includes("-")) return a.includes("-") ? 1 : -1;
-  return b.localeCompare(a, "en", { numeric: true });
-};
 const minOS = (version) => (mach9.hasMullion(version) ? "27.0" : "26.4");
 const osAtLeast = (need) => {
   const [have, want] = [process.getSystemVersion(), need].map((v) => v.split(".").map(Number));
@@ -62,7 +56,7 @@ async function versions() {
   }
   const list = [...TESTED, ...published.filter((p) => !TESTED.some((t) => t.version === p.version))];
   const recommended = (v) => v.version === mach9.RECOMMENDED;
-  list.sort((a, b) => recommended(b) - recommended(a) || newestFirst(a.version, b.version));
+  list.sort((a, b) => recommended(b) - recommended(a) || mach9.newestFirst(a.version, b.version));
   return { offline, list };
 }
 async function versionsForWindow() {
