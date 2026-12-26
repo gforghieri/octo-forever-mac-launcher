@@ -31,9 +31,9 @@ Addons go in `_forever_/Interface/AddOns`.
 | Mach9 | DirectX 11 | DirectX 12 |
 |---|---|---|
 | 0.4.0 (recommended) | Works | No |
-| [0.9.0-rc.1](https://github.com/athei/mach9/releases/tag/v0.9.0-rc.1) (test version, macOS 27) | Works | Experimental |
+| [0.9.0](https://github.com/athei/mach9/releases/tag/v0.9.0) (macOS 27) | Works | Experimental |
 
-Pick both under **Play with** on the **Forever** tab. Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start. **Install Mach9 versions** there downloads other versions, including new ones as Mach9 releases them (not 0.5.0 to 0.8.1: they [crash the game](https://github.com/athei/mach9/issues/357)). Each is checked (checksum and signature) and installed next to the others in `~/Applications`. If Mach9 offers to update itself, click **Skip This Version**.
+Pick both under **Play with** on the **Forever** tab. Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start. It starts with low graphics settings: raise them in the game. **Install Mach9 versions** there downloads other versions, including new ones as Mach9 releases them (not 0.5.0 to 0.8.1: they [crash the game](https://github.com/athei/mach9/issues/357)). Each is checked (checksum and signature) and installed next to the others in `~/Applications`. If Mach9 offers to update itself, click **Skip This Version**.
 
 ## Problems
 

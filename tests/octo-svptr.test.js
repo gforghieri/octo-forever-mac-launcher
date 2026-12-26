@@ -84,18 +84,15 @@ test("DirectX 11", () => {
   assert.deepEqual(rule(), [NO_DX12]);
   run("launch"); // already running: nothing changes
   fs.rmSync(OPENED);
-  run("launch", { version: "0.9.0-rc.1" });
+  run("launch", { version: "0.9.0" });
   assert.deepEqual(rule(), [COMPANY, 'dxgi = "dxmt"', NO_DX12]);
 });
 
 test("DirectX 12", () => {
-  assert.deepEqual(run("launch", { version: "0.9.0-rc.1", graphics: "d3d12" }), STARTED);
+  assert.deepEqual(run("launch", { version: "0.9.0", graphics: "d3d12" }), STARTED);
   assert.equal(gxApi(), "D3D12");
   assert.equal(fs.readFileSync(CONFIG, "utf8"), 'SET locale "enUS"\nSET GxApi "D3D12"\nSET gxMaximize "1"\n');
-  assert.equal(rule(), null);
-  fs.rmSync(OPENED);
-  run("launch", { version: "0.9.0", graphics: "d3d12" });
-  assert.deepEqual(rule(), [COMPANY, 'dxgi = "mullion"', 'dll_overrides = ["d3d12,d3d12core=default", "dxcore=default"]']);
+  assert.equal(rule(), null); // Mach9's own rule
 });
 
 test("DirectX 12 waits for the first two starts, which Octo's helper runs with DirectX 11", () => {
@@ -103,7 +100,7 @@ test("DirectX 12 waits for the first two starts, which Octo's helper runs with D
     fs.rmSync(STARTS, { force: true });
     fs.rmSync(OPENED, { force: true });
     if (count) fs.writeFileSync(STARTS, count);
-    assert.deepEqual(run("launch", { version: "0.9.0-rc.1", graphics: "d3d12" }), STARTED);
+    assert.deepEqual(run("launch", { version: "0.9.0", graphics: "d3d12" }), STARTED);
     assert.equal(gxApi(), "D3D11");
     assert.deepEqual(rule(), [COMPANY, 'dxgi = "dxmt"', NO_DX12]);
   }
@@ -113,7 +110,7 @@ test("a Config.wtf that is a symbolic link stays one", () => {
   const real = path.join(home, "real.wtf");
   fs.renameSync(CONFIG, real);
   fs.symlinkSync(real, CONFIG);
-  run("launch", { version: "0.9.0-rc.1", graphics: "d3d12" });
+  run("launch", { version: "0.9.0", graphics: "d3d12" });
   assert.ok(fs.lstatSync(CONFIG).isSymbolicLink());
   assert.equal(gxApi(), "D3D12");
 });
@@ -128,7 +125,7 @@ test("a missing DirectX line, or a missing Config.wtf, is added", () => {
     fs.rmSync(CONFIG);
     fs.rmSync(OPENED, { force: true });
     if (before !== null) fs.writeFileSync(CONFIG, before);
-    assert.deepEqual(run("launch", { version: "0.9.0-rc.1", graphics: "d3d12" }), STARTED);
+    assert.deepEqual(run("launch", { version: "0.9.0", graphics: "d3d12" }), STARTED);
     assert.equal(fs.readFileSync(CONFIG, "utf8"), after);
   }
 });
@@ -136,7 +133,7 @@ test("a missing DirectX line, or a missing Config.wtf, is added", () => {
 test("a locked Config.wtf stops DirectX 12, not DirectX 11", () => {
   fs.chmodSync(path.dirname(CONFIG), 0o555);
   try {
-    assert.deepEqual(run("launch", { version: "0.9.0-rc.1", graphics: "d3d12" }), { status: 1, stdout: "svptr: REFUSED: could not write WTF/Config.wtf\n" });
+    assert.deepEqual(run("launch", { version: "0.9.0", graphics: "d3d12" }), { status: 1, stdout: "svptr: REFUSED: could not write WTF/Config.wtf\n" });
     assert.deepEqual(run("launch"), STARTED);
   } finally {
     fs.chmodSync(path.dirname(CONFIG), 0o755);

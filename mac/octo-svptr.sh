@@ -131,17 +131,16 @@ if ! set_gxapi 2>>"$LOG"; then
 	log "could not write WTF/Config.wtf"
 fi
 
-# How Mach9 draws the game. DirectX 11: hide DirectX 12, and ask for DXMT where Mullion is the default.
-# DirectX 12: 0.9.0-rc.1 gives it to the game by itself; later versions hide it unless asked
+# How Mach9 draws the game. DirectX 12: Mach9's own rule for the game is right (Mullion). DirectX 11: hide
+# DirectX 12, which the game otherwise prefers, and ask for DXMT, because 0.9.0-rc.1 would use Mullion
 # (https://github.com/athei/mach9/issues/357).
 hide_dx12='dll_overrides = ["d3d12,d3d12core=", "dxcore="]'
-if [ "$GFX" = d3d11 ]; then
-	rule=("$hide_dx12")
-	if [ -n "$MULLION" ]; then rule=('company = "Blizzard Entertainment"' 'dxgi = "dxmt"' "$hide_dx12"); fi
-elif [ "$M9_VERSION" = 0.9.0-rc.1 ]; then
+if [ "$GFX" = d3d12 ]; then
 	rule=()
+elif [ -n "$MULLION" ]; then
+	rule=('company = "Blizzard Entertainment"' 'dxgi = "dxmt"' "$hide_dx12")
 else
-	rule=('company = "Blizzard Entertainment"' 'dxgi = "mullion"' 'dll_overrides = ["d3d12,d3d12core=default", "dxcore=default"]')
+	rule=("$hide_dx12")
 fi
 
 mkdir -p "$M9_DIR/games"
