@@ -45,7 +45,7 @@ module.exports = ({ changed, stallMs = 60_000, team = TEAM }) => {
         const version = String(release.tag_name).replace(/^v/, "");
         const dmg = release.assets?.find((a) => a.name === "Mach9.dmg");
         const sha256 = /^sha256:([0-9a-f]{64})$/.exec(dmg?.digest ?? "")?.[1];
-        const ok = !release.draft && /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version) && mach9.isUsable(version) && sha256 && dmg.size > 0;
+        const ok = !release.draft && mach9.isUsable(version) && sha256 && dmg.size > 0;
         return ok ? [{ version, size: dmg.size, sha256 }] : [];
       });
     } catch (e) {
@@ -145,8 +145,8 @@ module.exports = ({ changed, stallMs = 60_000, team = TEAM }) => {
       mounted = true;
       await run("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt, dmg]);
       const src = path.join(mnt, "Mach9.app");
-      const needs = mach9.plistValue(src, "LSMinimumSystemVersion") || mach9.minOS(version);
-      if (!mach9.osAtLeast(needs)) throw new Error(`Mach9 ${version} needs macOS ${needs} or newer`);
+      const needs = mach9.plistValue(src, "LSMinimumSystemVersion");
+      if (parseFloat(process.getSystemVersion()) < parseFloat(needs)) throw new Error(`Mach9 ${version} needs macOS ${needs} or newer`);
       fs.mkdirSync(mach9.USER_APPS, { recursive: true });
       fs.rmSync(staged, { recursive: true, force: true });
       await run("/usr/bin/ditto", [src, staged]);
@@ -170,7 +170,7 @@ module.exports = ({ changed, stallMs = 60_000, team = TEAM }) => {
     try {
       const app = await fetchApp(release);
       try {
-        mach9.choose({ app });
+        mach9.choose(app);
       } catch (e) {
         throw new Error(`it is installed, but could not be selected: ${e.message}`);
       }

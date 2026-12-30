@@ -101,6 +101,7 @@ plutil -replace CFBundleDisplayName -string "Octo Launcher" "$P"
 plutil -replace CFBundleIdentifier -string "community.octoforever.mac-launcher" "$P"
 plutil -replace CFBundleShortVersionString -string "$full" "$P"
 plutil -replace CFBundleVersion -string "$ver" "$P"
+plutil -replace LSMinimumSystemVersion -string "27.0" "$P"   # what Mach9 0.9.0 and newer need
 
 ICON="$OUT/icon.iconset"; mkdir -p "$ICON"
 for s in 16 32 128 256 512; do

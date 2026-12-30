@@ -49,7 +49,7 @@ before(async () => {
   globalThis.fetch = async (url, options) => {
     if (!url.startsWith("https://api.github.com/")) return realFetch(`http://127.0.0.1:${server.address().port}/`, options);
     const release = (version) => ({ tag_name: `v${version}`, assets: [{ name: "Mach9.dmg", size: dmg.length, digest: `sha256:${sha256}` }] });
-    return new Response(JSON.stringify([release(VERSION), release("0.8.1")]));
+    return new Response(JSON.stringify([release(VERSION), release("0.8.1"), release("0.9.8-rc.1")]));
   };
   sha256 = crypto.createHash("sha256").update(dmg).digest("hex");
   await makeInstaller();
@@ -77,7 +77,7 @@ const failed = (install, during, error) => {
   assert.ok(!fs.existsSync(DEST));
 };
 
-test("the list leaves out the versions that crash", () => {
+test("the list leaves out versions before 0.9.0 and test versions", () => {
   assert.deepEqual(installer.state.releases, [{ version: VERSION, size: dmg.length, sha256 }]);
 });
 
@@ -98,7 +98,6 @@ test("installs and selects the version", async () => {
   assert.equal(await run(), null);
   assert.deepEqual([...new Set(stages)], ["download", "install"]);
   assert.equal(mach9.current().app, DEST);
-  assert.equal(mach9.current().graphics, "d3d12");
 });
 
 test("replaces an app of the same name", async () => {

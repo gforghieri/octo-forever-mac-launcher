@@ -1,5 +1,5 @@
-// "Play with", above the Play button on the Forever tab: the Mach9 version and the DirectX version. Choosing a
-// Mach9 that is not installed installs it. This only shows the state from mac-support.js and sends choices back.
+// "Play with", above the Play button on the Forever tab: the Mach9 version. Choosing one that is not
+// installed installs it. This only shows the state from mac-support.js and sends choices back.
 //
 // Not loaded as a file: tools/patch.py puts it inside Octo's UI bundle, so it can use the bundle's own React.
 // Inline styles, because the bundle's stylesheet only has the classes Octo's UI uses.
@@ -18,20 +18,19 @@ const MacOptions = () => {
   const { install } = s;
   const busy = !!install && install.stage !== "error";
   const used = s.versions.find((v) => v.app && v.app === s.app);
-  const best = s.versions.find((v) => v.recommended && !v.needsOS);
+  const best = s.versions.find((v) => v.recommended);
   const megabytes = (bytes) => Math.round(bytes / 1e6);
-  const choose = (change) => ipc.invoke("mac:choose", change);
   const start = (version) => ipc.invoke("mac:install", version);
 
   const name = (v) => {
-    const notes = [v.recommended && "recommended", v.version.includes("-") && "test version", !v.tested && "not tested yet", v.needsOS && `needs macOS ${v.needsOS}`].filter(Boolean);
+    const notes = [v.recommended && "recommended", !v.tested && "not tested yet"].filter(Boolean);
     return `Mach9 ${v.version}${notes.length ? ` (${notes.join(", ")})` : ""}${v.app ? "" : ` \u2013 ${megabytes(v.size)} MB`}`;
   };
   const group = (label, versions) =>
-    versions.length > 0 && jsx("optgroup", { label, children: versions.map((v) => jsx("option", { value: v.app || v.version, disabled: !!v.needsOS, children: name(v) }, v.app || v.version)) });
+    versions.length > 0 && jsx("optgroup", { label, children: versions.map((v) => jsx("option", { value: v.app || v.version, children: name(v) }, v.app || v.version)) });
   const pick = (value) => {
     const v = s.versions.find((x) => (x.app || x.version) === value);
-    if (v) v.app ? choose({ app: v.app }) : start(v.version);
+    if (v) v.app ? ipc.invoke("mac:choose", v.app) : start(v.version);
   };
   const link = (text, onClick) =>
     jsx("button", { type: "button", className: "s1 tw-hocus text-orange", style: { cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }, onClick, children: text });
@@ -50,20 +49,6 @@ const MacOptions = () => {
     return null;
   };
 
-  const directX = (value, title, detail, disabled) => {
-    const on = !!used && s.graphics === value;
-    return jsxs("button", {
-      type: "button",
-      "aria-pressed": on,
-      disabled,
-      onClick: () => choose({ graphics: value }),
-      style: { flex: 1, textAlign: "left", padding: "8px 12px", borderRadius: 6, cursor: disabled ? "default" : "pointer", opacity: disabled ? 0.5 : 1, border: `2px solid ${on ? "#5aa7ff" : "rgba(255,255,255,0.18)"}`, background: on ? "rgba(90,167,255,0.18)" : "rgba(0,0,0,0.25)" },
-      children: [jsx("div", { style: { fontWeight: 700 }, children: `${on ? "\u25cf" : "\u25cb"} ${title}` }), jsx("div", { className: "s1 text-blueGray", children: detail })],
-    });
-  };
-  const dx12 = s.versions.some((v) => v.app && v.dx12);
-  const dx12Possible = s.versions.some((v) => v.dx12 && !v.needsOS);
-
   return jsxs("div", { style: { marginTop: "auto" }, className: "flex flex-col gap-2", children: [
     jsxs("div", { className: "flex items-center gap-3", children: [
       jsx("label", { htmlFor: "macMach9", className: "tw-color", style: { flexGrow: 1 }, children: "Play with" }),
@@ -81,9 +66,5 @@ const MacOptions = () => {
       }),
     ] }),
     status(),
-    jsxs("div", { className: "flex gap-3", children: [
-      directX("d3d11", "DirectX 11", "Works with every Mach9 version.", !used),
-      directX("d3d12", "DirectX 12", dx12 ? "Recommended. Used from the third start on." : dx12Possible ? "Recommended. Needs Mach9 0.9 or newer." : "Needs macOS 27 and Mach9 0.9 or newer.", !dx12),
-    ] }),
   ] });
 };

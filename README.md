@@ -6,7 +6,7 @@ Octo's launcher for the **Forever** client, running natively on Apple silicon Ma
 
 A community project, not supported by Octo: report Mac problems in [Issues](../../issues).
 
-**Needs:** an M1 or newer Mac, about 75 GB free, an Octo account.
+**Needs:** an M1 or newer Mac with macOS 27, about 75 GB free, an Octo account.
 
 ## Install and play
 
@@ -22,14 +22,11 @@ A community project, not supported by Octo: report Mac problems in [Issues](../.
 
 Addons go in `_forever_/Interface/AddOns`. The version of the launcher is at the bottom right, like `v1.6.1-mac6`.
 
-## Mach9 and DirectX
+## Mach9 versions
 
-Choose both under **Play with**, and switch at any time. Choosing a Mach9 version you don't have installs it next to the others.
+Choose the version under **Play with**. Choosing one you don't have installs it next to the others. The launcher offers Mach9 0.9.0 and newer: the game runs with DirectX 12, and these are the versions tested with it.
 
-- **macOS 27 or newer:** the recommended Mach9 with DirectX 12. DirectX 11 works too.
-- **macOS 26.4 or newer:** Mach9 0.4.0 with DirectX 11.
 - Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start.
-- Mach9 0.5.0 to 0.8.1 are left out: they [crash the game](https://github.com/athei/mach9/issues/357).
 - If Mach9 offers to update itself, click **Skip This Version**.
 
 ## Problems

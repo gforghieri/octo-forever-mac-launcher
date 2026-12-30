@@ -1,4 +1,4 @@
-// Which Mach9 and DirectX the launcher uses (mac/mach9.js).
+// Which Mach9 the launcher uses (mac/mach9.js).
 "use strict";
 const { beforeEach, test } = require("node:test");
 const assert = require("node:assert");
@@ -8,85 +8,44 @@ const { home, mach9, fakeMach9 } = require("./helpers.js");
 
 const settings = path.join(home, "userData/mac-settings.json");
 const install = (version) => fakeMach9(mach9.USER_APPS, `Mach9 ${version}`, version);
-const save = (value) => {
-  fs.mkdirSync(path.dirname(settings), { recursive: true });
-  fs.writeFileSync(settings, JSON.stringify(value));
-};
-const used = ({ version, graphics }) => [version, graphics];
 beforeEach(() => {
-  process.getSystemVersion = () => "27.0.0";
   fs.rmSync(mach9.USER_APPS, { recursive: true, force: true });
   fs.rmSync(settings, { force: true });
 });
 
 test("nothing installed", () => {
-  assert.deepEqual(mach9.current(), { app: "", version: "", graphics: "d3d11", installed: [] });
+  assert.deepEqual(mach9.current(), { app: "", version: "", installed: [] });
   assert.equal(process.env.OCTO_MACH9_APP, "");
 });
 
-test("versions that crash the game are left out", () => {
-  install("0.5.0");
-  install("0.8.1");
-  const good = install("0.4.0");
-  assert.deepEqual(mach9.current().installed, [{ app: good, version: "0.4.0" }]);
+test("only final versions from 0.9.0 on are used, newest first", () => {
+  for (const version of ["0.4.0", "0.8.1", "0.9.0-rc.1", "0.9.0", "0.9.2", "0.10.0", "1.0.0"]) install(version);
+  assert.deepEqual(mach9.current().installed.map((m) => m.version), ["1.0.0", "0.10.0", "0.9.2", "0.9.0"]);
 });
 
 test("only versions newer than the recommended one are not tested yet", () => {
-  assert.deepEqual(["0.4.0", "0.9.0-rc.1", mach9.recommended(), "0.9.99", "1.0.0"].map(mach9.isTested), [true, true, true, false, false]);
+  assert.deepEqual(["0.9.0", mach9.NEWEST_TESTED, "0.9.99", "1.0.0"].map(mach9.isTested), [true, true, false, false]);
 });
 
-test("until the user chooses: 0.9.2 with DirectX 12 on macOS 27, 0.4.0 with DirectX 11 before it", () => {
-  for (const version of ["0.4.0", "0.9.2", "0.9.3"]) install(version);
-  assert.deepEqual(used(mach9.current()), ["0.9.2", "d3d12"]);
-  assert.deepEqual([process.env.OCTO_MACH9_VERSION, process.env.OCTO_MACH9_MULLION, process.env.OCTO_GRAPHICS], ["0.9.2", "1", "d3d12"]);
-  process.getSystemVersion = () => "26.4";
-  assert.deepEqual(used(mach9.current()), ["0.4.0", "d3d11"]);
-  assert.deepEqual([process.env.OCTO_MACH9_MULLION, process.env.OCTO_GRAPHICS], ["", "d3d11"]);
-});
-
-test("every version works with DirectX 11, and choices are kept", () => {
-  install("0.9.2");
+test("the recommended version is used until the user chooses, and the choice is kept", () => {
   const other = install("0.9.1");
-  assert.deepEqual(used(mach9.choose({ graphics: "d3d11" })), ["0.9.2", "d3d11"]);
-  assert.deepEqual(used(mach9.choose({ app: other })), ["0.9.1", "d3d11"]);
-  assert.deepEqual(used(mach9.current()), ["0.9.1", "d3d11"]);
+  install(mach9.NEWEST_TESTED);
+  install("0.9.99");
+  assert.equal(mach9.current().version, mach9.NEWEST_TESTED);
+  assert.equal(mach9.choose(other).version, "0.9.1");
+  assert.equal(mach9.current().app, other);
+  assert.deepEqual([process.env.OCTO_MACH9_APP, process.env.OCTO_MACH9_VERSION], [other, "0.9.1"]);
 });
 
-test("DirectX 12 comes back after using a Mach9 without it", () => {
-  const old = install("0.4.0");
-  const recent = install("0.9.2");
-  mach9.choose({ graphics: "d3d12" });
-  assert.deepEqual(used(mach9.choose({ app: old })), ["0.4.0", "d3d11"]);
-  assert.deepEqual(used(mach9.choose({ app: recent })), ["0.9.2", "d3d12"]);
-});
-
-test("choosing DirectX 12 switches to the newest Mach9 that has it", () => {
-  const old = install("0.4.0");
-  for (const version of ["0.9.0-rc.1", "0.9.0", "0.9.2"]) install(version);
-  mach9.choose({ app: old });
-  assert.deepEqual(used(mach9.choose({ graphics: "d3d12" })), ["0.9.2", "d3d12"]);
-});
-
-test("DirectX 12 is not used without a Mach9 that has it", () => {
-  install("0.4.0");
-  assert.deepEqual(used(mach9.choose({ graphics: "d3d12" })), ["0.4.0", "d3d11"]);
-});
-
-test("settings of older launchers keep their DirectX", () => {
-  const app = install("0.9.2");
-  save({ mach9App: app, graphics: "d3d12" });
-  assert.equal(mach9.current().graphics, "d3d12");
-  save({ mach9App: app }); // DirectX 11 was the default then
-  assert.equal(mach9.current().graphics, "d3d11");
-});
-
-test("a removed Mach9, unknown choices and broken settings fall back", () => {
-  install("0.4.0");
-  const recent = install("0.9.1");
-  mach9.choose({ app: recent, graphics: "d3d12" });
-  fs.rmSync(recent, { recursive: true });
-  assert.deepEqual(used(mach9.current()), ["0.4.0", "d3d11"]);
-  assert.equal(mach9.choose({ app: "/bin/sh", graphics: "vulkan" }).version, "0.4.0");
+test("a removed or no longer supported Mach9, an unknown choice and broken settings fall back", () => {
+  const good = install("0.9.1");
+  const removed = install("0.9.0");
+  mach9.choose(removed);
+  fs.rmSync(removed, { recursive: true });
+  assert.equal(mach9.current().app, good);
+  fs.writeFileSync(settings, JSON.stringify({ mach9App: install("0.4.0"), graphics: "d3d11" })); // from an older launcher
+  assert.equal(mach9.current().app, good);
+  assert.equal(mach9.choose("/bin/sh").app, good);
   fs.writeFileSync(settings, "{");
-  assert.equal(mach9.current().version, "0.4.0");
+  assert.equal(mach9.current().app, good);
 });
