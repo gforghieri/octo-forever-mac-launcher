@@ -19,6 +19,13 @@ const hasMullion = (version) => {
   return major > 0 || minor >= 9;
 };
 const isUsable = (version) => version === RECOMMENDED || hasMullion(version);
+// Newest first; a test version ("0.9.0-rc.1") comes after its final version.
+const newestFirst = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
+  if (a.includes("-") !== b.includes("-")) return a.includes("-") ? 1 : -1;
+  return b.localeCompare(a, "en", { numeric: true });
+};
 
 // --- settings (mac-settings.json: mach9App, graphics) -------------------------------------
 const settingsFile = () => path.join(electron.app.getPath("userData"), "mac-settings.json");
@@ -66,7 +73,8 @@ const findMach9 = () =>
     .filter(isMach9)
     .map((app) => ({ app, version: plistValue(app, "CFBundleShortVersionString") }))
     .filter((m) => isUsable(m.version))
-    .map((m) => ({ ...m, mullion: hasMullion(m.version) }));
+    .map((m) => ({ ...m, mullion: hasMullion(m.version) }))
+    .sort((a, b) => newestFirst(a.version, b.version));
 
 // --- the choice ---------------------------------------------------------------------------
 // { app, graphics, mach9: [{ app, version, mullion }] }; app is "" when no usable Mach9 is installed.
@@ -93,4 +101,4 @@ const choose = (change) => {
   return current(mach9);
 };
 
-module.exports = { FOLDERS, USER_APPS, RECOMMENDED, hasMullion, isUsable, plistValue, current, choose };
+module.exports = { FOLDERS, USER_APPS, RECOMMENDED, hasMullion, isUsable, newestFirst, plistValue, current, choose };

@@ -32,10 +32,10 @@ electron.ipcMain.handle("mac:launch:set", (_event, change) => {
 });
 
 // --- diagnostics --------------------------------------------------------------------------
-const tail = (file, lines) => {
+const tail = (file, lines, skip) => {
   try {
     const all = fs.readFileSync(file, "utf8").replace(/\x1b\[[0-9;]*m/g, "").split("\n");
-    return all.slice(-lines).join("\n");
+    return all.filter((line) => !skip?.test(line)).slice(-lines).join("\n");
   } catch {
     return "(none)";
   }
@@ -57,6 +57,9 @@ async function saveDiagnostics() {
     `Graphics: ${graphics}`,
     `Mach9 found: ${found.map((m) => `${m.version} at ${m.app}`).join("; ") || "none"}`,
     `Prefix .update-timestamp: ${tail(path.join(process.env.WINEPREFIX, ".update-timestamp"), 1)}`,
+    "",
+    "===== main.log (launcher and downloads, without the download progress) =====",
+    tail(path.join(HOME, "Library/Logs/octo-launcher/main.log"), 200, /\[aria2\] (\[#|===|---|FILE: | \*\*\* )|Slow network is detected/),
     "",
     "===== svptr.log (game checks and starts) =====",
     tail(path.join(LOG_DIR, "svptr.log"), 300),
