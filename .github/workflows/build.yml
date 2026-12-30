@@ -1,8 +1,5 @@
-# Builds and tests the Mac app from Octo's newest launcher.
-# - Pull requests and main: the zip is a workflow artifact.
-# - A tag like v1.6.1-mac6: also published as a GitHub Release.
-# - Every day: when Octo has a launcher version without a Mac release, builds it and opens an issue that says
-#   whether it works. Nothing is released without a tag.
+# Builds and tests the Mac app from Octo's newest launcher. Every run uploads the zip as a workflow artifact;
+# pushing a tag like v1.6.1-mac6 also publishes it as a GitHub Release.
 name: build
 
 on:
@@ -11,41 +8,12 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "17 6 * * *"
 
 permissions:
   contents: read
 
 jobs:
-  # Daily run only: is there a launcher version from Octo that has no Mac release and no issue yet?
-  new-version:
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: read
-    outputs:
-      version: ${{ steps.find.outputs.version }}
-    steps:
-      - id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          ver="$(curl -fsS --retry 3 https://dl.octowow.st/launcher-updates/latest-linux.yml | awk '/^version:/ {print $2; exit}' | tr -d '\r')"
-          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::could not read Octo's launcher version"; exit 1; }
-          released="$(gh release list --limit 200 --json tagName --jq '.[].tagName')"
-          reported="$(gh issue list --state all --limit 500 --json title --jq '.[].title')"
-          if grep -qF "v$ver-mac" <<<"$released" || grep -qF "Octo launcher $ver:" <<<"$reported"; then
-            echo "nothing to do for $ver"
-          else
-            echo "version=$ver" >>"$GITHUB_OUTPUT"
-          fi
-
   build:
-    needs: new-version
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.new-version.outputs.version != '') }}
     runs-on: macos-15   # Apple silicon: the app and its aria2c are arm64
     steps:
       - uses: actions/checkout@v4
@@ -56,7 +24,7 @@ jobs:
         run: brew install squashfs aria2
 
       - name: Build
-        run: tools/build.sh --dist dist
+        run: tools/build.sh
 
       - name: Test
         run: tools/test.sh
@@ -74,34 +42,10 @@ jobs:
           name: Octo-Launcher-mac
           path: dist/*
 
-  # Only the jobs below can write to the repo, and they run no build code.
-  report:
-    needs: [new-version, build]
-    if: ${{ !cancelled() && needs.new-version.outputs.version != '' }}
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      - name: Open an issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.new-version.outputs.version }}
-          RESULT: ${{ needs.build.result }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          if [ "$RESULT" = success ]; then
-            title="Octo launcher $VERSION: ready to release"
-            body="It builds and passes the tests. Try the app from [this run]($RUN), then push the tag \`v$VERSION-mac1\` to release it. Warnings in the run list patches that only change looks and were skipped."
-          else
-            title="Octo launcher $VERSION: needs changes"
-            body="The build or the tests failed. [The run]($RUN) says which patches in \`tools/patch.py\` no longer match, or which test failed."
-          fi
-          gh issue create --title "$title" --body "$body"
-
+  # Only this job can write to the repo: it runs no build code, it just publishes the built zip.
   release:
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write

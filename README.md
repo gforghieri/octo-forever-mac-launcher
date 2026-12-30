@@ -26,11 +26,8 @@ Addons go in `_forever_/Interface/AddOns`. The version of the launcher is at the
 
 Choose both under **Play with**, and switch at any time. Choosing a Mach9 version you don't have installs it next to the others.
 
-| Your Mac | Recommended | Also possible |
-|---|---|---|
-| macOS 27 or newer | Mach9 0.9.2, DirectX 12 | Any version, DirectX 11 |
-| macOS 26.4 or newer | Mach9 0.4.0, DirectX 11 | |
-
+- **macOS 27 or newer:** the recommended Mach9 with DirectX 12. DirectX 11 works too.
+- **macOS 26.4 or newer:** Mach9 0.4.0 with DirectX 11.
 - Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start.
 - Mach9 0.5.0 to 0.8.1 are left out: they [crash the game](https://github.com/athei/mach9/issues/357).
 - If Mach9 offers to update itself, click **Skip This Version**.
@@ -48,13 +45,10 @@ brew install aria2 squashfs
 ./tools/build.sh
 ```
 
-This downloads Octo's newest official Linux launcher, adapts it for macOS and installs it to `~/Applications`. Run `tools/test.sh` after it.
+This downloads Octo's newest official Linux launcher, adapts it for macOS, and prints where the app and its zip are. Run `tools/test.sh` after it. The Mac code is in `mac/`, and the few changes to Octo's code are in `tools/patch.py`.
 
-The Mac code is in `mac/`, and the few changes to Octo's code are in `tools/patch.py`. Each file starts with what it does.
-
-**New launcher from Octo:** a daily GitHub run builds and tests it, then opens an issue that says whether it works. To release, push a tag with Octo's version and the Mac release: `v1.6.2-mac1`.
-
-**New Mach9:** the launcher offers it by itself as "not tested yet". After testing, add it to `TESTED` in `mac/mach9.js`.
+- **New launcher from Octo:** build and test it, try the game, and push a tag with Octo's version and the Mac release, like `v1.6.2-mac1`. GitHub then builds and publishes it. If Octo's code changed too much, the build lists the patches to update.
+- **New Mach9:** the launcher offers it by itself as "not tested yet". To recommend it, change `NEWEST_TESTED` in `mac/mach9.js`.
 
 ## Licenses
 

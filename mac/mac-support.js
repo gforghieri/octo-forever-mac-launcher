@@ -34,7 +34,7 @@ const view = () => {
       ...v,
       dx12: mach9.hasDX12(v.version),
       needsOS: mach9.osAtLeast(mach9.minOS(v.version)) ? "" : mach9.minOS(v.version),
-      tested: mach9.TESTED.includes(v.version),
+      tested: mach9.isTested(v.version),
       recommended: v.version === mach9.recommended(),
     })),
   };

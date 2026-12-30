@@ -11,8 +11,9 @@ const USER_APPS = path.join(os.homedir(), "Applications");
 const FOLDERS = ["/Applications", USER_APPS];
 
 // --- rules about versions -----------------------------------------------------------------
-// Tested with the Forever client. Others that isUsable() allows are offered as "not tested".
-const TESTED = ["0.4.0", "0.9.0-rc.1", "0.9.0", "0.9.1", "0.9.2"];
+// The newest version tested with the Forever client: the only thing to change for a new Mach9. It is the
+// recommended one on macOS 27; newer versions are offered as "not tested yet".
+const NEWEST_TESTED = "0.9.2";
 // 0.9.0 and newer have Mullion, which DirectX 12 needs. They need macOS 27.
 const hasDX12 = (version) => {
   const [major, minor] = version.split(".").map((n) => parseInt(n, 10));
@@ -25,7 +26,7 @@ const osAtLeast = (need) => {
   const [have, want] = [process.getSystemVersion(), need].map((v) => v.split(".").map(Number));
   return have[0] !== want[0] ? have[0] > want[0] : (have[1] || 0) >= (want[1] || 0);
 };
-const recommended = () => (osAtLeast("27.0") ? "0.9.2" : "0.4.0");
+const recommended = () => (osAtLeast(minOS(NEWEST_TESTED)) ? NEWEST_TESTED : "0.4.0");
 // Newest first; a test version ("0.9.0-rc.1") comes after its final version.
 const newestFirst = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
@@ -33,6 +34,7 @@ const newestFirst = (a, b) => {
   if (a.includes("-") !== b.includes("-")) return a.includes("-") ? 1 : -1;
   return b.localeCompare(a, "en", { numeric: true });
 };
+const isTested = (version) => newestFirst(version, NEWEST_TESTED) >= 0;
 
 // --- settings (mac-settings.json: mach9App, graphics) -------------------------------------
 const settingsFile = () => path.join(electron.app.getPath("userData"), "mac-settings.json");
@@ -109,4 +111,4 @@ const choose = (change) => {
   return current(installed);
 };
 
-module.exports = { FOLDERS, USER_APPS, TESTED, hasDX12, isUsable, minOS, osAtLeast, recommended, newestFirst, plistValue, current, choose };
+module.exports = { FOLDERS, USER_APPS, hasDX12, isUsable, isTested, minOS, osAtLeast, recommended, newestFirst, plistValue, current, choose };

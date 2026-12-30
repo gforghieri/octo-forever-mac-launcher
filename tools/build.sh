@@ -1,16 +1,14 @@
 #!/bin/bash
-# Builds the community macOS Octo Launcher from Octo's newest published launcher:
-#   tools/build.sh               build and install it as ~/Applications/Octo Launcher.app
-#   tools/build.sh --force       the same, even if that release is already installed
-#   tools/build.sh --dist DIR    build only, and write DIR/Octo-Launcher-mac-<version>.zip (used by CI)
-# <version> is Octo's version and the Mac release, from the git tag: 1.6.1-mac6. Without a tag on this exact
-# code it is a local build: 1.6.1-local.
-# Needs: curl, python3, unsquashfs and aria2c (brew install squashfs aria2).
+# Builds the community macOS Octo Launcher from Octo's newest published launcher: the app, and a zip of it in
+# dist/. Needs: curl, python3, unsquashfs and aria2c (brew install squashfs aria2).
 #
 # Downloads the Linux AppImage from dl.octowow.st (checked against the sha512 in Octo's own
 # latest-linux.yml), takes the launcher code out of it, wraps it in the matching Electron for Apple silicon
-# (checked against Electron's SHASUMS256.txt), adds mac/ and a self-contained aria2c, patches it for macOS
-# (tools/patch.py), and installs it as ~/Applications/Octo Launcher.app (the old copy goes to the Trash).
+# (checked against Electron's SHASUMS256.txt), adds mac/ and a self-contained aria2c, and patches it for
+# macOS (tools/patch.py).
+#
+# The version is Octo's version and the Mac release, from the git tag: 1.6.1-mac6. Without a tag on this
+# exact code it is a local build: 1.6.1-local.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,17 +16,6 @@ TOOLS="$ROOT/tools"
 MAC="$ROOT/mac"
 WORK="$ROOT/work"
 FEED="https://dl.octowow.st/launcher-updates"
-DEST="$HOME/Applications/Octo Launcher.app"
-FORCE=0; DIST=""
-while [ $# -gt 0 ]; do
-	case "$1" in
-		--force) FORCE=1 ;;
-		--dist) DIST="$(mkdir -p "$2" && cd "$2" && pwd)"; FORCE=1; shift ;;
-		*) echo "unknown option $1"; exit 2 ;;
-	esac
-	shift
-done
-
 say() { printf '\n==> %s\n' "$*"; }
 
 say "Checking the newest launcher version"
@@ -42,9 +29,7 @@ if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
 	tag="$(git -C "$ROOT" describe --tags --exact-match --match "v$ver-mac*" 2>/dev/null || true)"
 	full="${tag#v}"; full="${full:-$ver-local}"
 fi
-have="$(defaults read "$DEST/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo none)"
-echo "newest from Octo: $ver   this build: $full   installed: $have"
-if [ "$have" = "$full" ] && [ "$full" != "$ver-local" ] && [ $FORCE = 0 ]; then echo "Already up to date."; exit 0; fi
+echo "Octo's newest: $ver   this build: $full"
 
 W="$WORK/v$ver"
 mkdir -p "$W"
@@ -128,22 +113,8 @@ codesign --force --deep --sign - "$APP" 2>/dev/null
 codesign --verify --deep --strict "$APP"
 "$R/app/resources/aria2c" --version | head -1
 
-if [ -n "$DIST" ]; then
-	out="$DIST/Octo-Launcher-mac-$full.zip"
-	rm -f "$out"
-	ditto -c -k --keepParent "$APP" "$out"
-	shasum -a 256 "$out" | tee "$out.sha256"
-	echo "Built $out"
-	exit 0
-fi
-
-say "Installing to $DEST"
-if pgrep -f "Octo Launcher.app/Contents/MacOS/Electron" >/dev/null; then
-	echo "Octo Launcher is open: quit it, then run this again (the build is ready at $APP)."; exit 1
-fi
-if [ -d "$DEST" ]; then
-	osascript -e 'on run {p}' -e 'tell application "Finder" to delete (POSIX file p as alias)' -e 'end run' "$DEST" >/dev/null \
-		|| mv "$DEST" "$HOME/.Trash/Octo Launcher $have $(date +%s).app"
-fi
-ditto "$APP" "$DEST"
-echo "Installed Octo Launcher $full."
+zip="$ROOT/dist/Octo-Launcher-mac-$full.zip"
+mkdir -p "$ROOT/dist"; rm -f "$zip"
+ditto -c -k --keepParent "$APP" "$zip"
+(cd "$ROOT/dist" && shasum -a 256 "${zip##*/}" | tee "$zip.sha256")
+printf '\nBuilt %s\n  zip: %s\n  app: %s\n' "$full" "$zip" "$APP"

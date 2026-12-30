@@ -31,6 +31,10 @@ test("versions that crash the game are left out", () => {
   assert.deepEqual(mach9.current().installed, [{ app: good, version: "0.4.0" }]);
 });
 
+test("only versions newer than the recommended one are not tested yet", () => {
+  assert.deepEqual(["0.4.0", "0.9.0-rc.1", mach9.recommended(), "0.9.99", "1.0.0"].map(mach9.isTested), [true, true, true, false, false]);
+});
+
 test("until the user chooses: 0.9.2 with DirectX 12 on macOS 27, 0.4.0 with DirectX 11 before it", () => {
   for (const version of ["0.4.0", "0.9.2", "0.9.3"]) install(version);
   assert.deepEqual(used(mach9.current()), ["0.9.2", "d3d12"]);
