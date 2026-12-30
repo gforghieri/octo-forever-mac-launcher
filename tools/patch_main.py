@@ -8,6 +8,7 @@ usage: patch_main.py path/to/out/main/index.js
 - "Is the game running?" uses ps on macOS (Linux reads /proc, which macOS lacks).
 - Forever tab (1.6.1+, where upstream shows it on Linux too): its Windows helper svptr-install.exe
   runs through octo-svptr.sh (Mach9) instead of Wine or Proton, and the game is followed by its pid.
+- A download whose saved progress is damaged repairs itself (download.js) instead of failing on every Retry.
 Each replacement must match exactly once, or nothing is written.
 """
 import sys
@@ -88,6 +89,20 @@ REPLACEMENTS = [
         '          await this.#hungExit(launchedAt, exit);\n',
         '        if (isLinux && process.platform !== "darwin")\n'
         '          await this.#hungExit(launchedAt, exit);\n',
+    ),
+    (
+        'const syncClient = (opts) => new Promise((resolve, reject) => {\n',
+        'const syncClientOnce = (opts) => new Promise((resolve, reject) => { // macOS: patched, see syncClient below\n',
+    ),
+    (
+        'const syncResuming = async (opts) => {\n',
+        'const syncClient = require("./download.js")({ // macOS: patched\n'
+        '  sync: syncClientOnce,\n'
+        '  exitCode: aria2ExitCode,\n'
+        '  controlFile,\n'
+        '  log: (line) => Logger.warn(line)\n'
+        '});\n'
+        'const syncResuming = async (opts) => {\n',
     ),
 ]
 

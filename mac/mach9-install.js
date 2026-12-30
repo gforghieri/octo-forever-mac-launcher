@@ -16,6 +16,8 @@ const TEAM = "WLKUUJD25W"; // Mach9's Apple developer team
 // The versions tested with the Forever client. Newer ones are read from Mach9's release list.
 const TESTED = [
   { version: "0.4.0", size: 200499232, sha256: "3b5dd83ee7b08d55e6c4a84dabb32db994dc6a5bfb2a1500fb50d0b45436e6d9" },
+  { version: "0.9.2", size: 308856144, sha256: "5cc76161fb4ec6200fe60f525f415cf23829f0bc4310b6dcd56ed76ec35c3185" },
+  { version: "0.9.1", size: 308774348, sha256: "72e20ea605071bda68fd00c73ecd69d670385b79d81a022b888c72fbd5edd436" },
   { version: "0.9.0", size: 308516171, sha256: "da5b06ff8cd7caaba5df23354dc4bdb0cf422bde7fa031d191e4b5db8a275009" },
   { version: "0.9.0-rc.1", size: 312396266, sha256: "3112852cea94e0b5240fc9390fb2367284098231caa7aac559a0a9e386d1b8af" },
 ];

@@ -47,7 +47,8 @@ test("DirectX 12 switches to a Mach9 that has it, and 0.4.0 back to DirectX 11",
 test("DirectX 12 uses the newest version", () => {
   install("0.4.0");
   install("0.9.0-rc.1");
-  const newest = install("0.9.0");
+  install("0.9.0");
+  const newest = install("0.9.2");
   assert.equal(mach9.choose({ graphics: "d3d12" }).app, newest);
 });
 
