@@ -68,7 +68,7 @@ m9_prefix_sync() {
 }
 
 if [ $# -lt 3 ]; then echo "svptr: REFUSED: octo-svptr.sh needs <exe> <verb> ... <game folder>"; exit 2; fi
-if [ ! -x "$WINE" ]; then refuse "Mach9 not found. Click Install Mach9 versions on the Forever tab."; fi
+if [ ! -x "$WINE" ]; then refuse "Mach9 not found. Install it under Play with on the Forever tab."; fi
 log "Mach9 $M9_VERSION: $M9_APP"
 
 exe="$1"; verb="$2"; shift

@@ -1,16 +1,16 @@
 #!/bin/bash
 # Builds the community macOS Octo Launcher from Octo's newest published launcher:
 #   tools/build.sh               build and install it as ~/Applications/Octo Launcher.app
-#   tools/build.sh --force       the same, even if that version is already installed
+#   tools/build.sh --force       the same, even if that release is already installed
 #   tools/build.sh --dist DIR    build only, and write DIR/Octo-Launcher-mac-<version>.zip (used by CI)
+# <version> is Octo's version and the Mac release, from the git tag: 1.6.1-mac6. Without a tag on this exact
+# code it is a local build: 1.6.1-local.
 # Needs: curl, python3, unsquashfs and aria2c (brew install squashfs aria2).
 #
 # Downloads the Linux AppImage from dl.octowow.st (checked against the sha512 in Octo's own
-# latest-linux.yml), takes the launcher code out of it, patches it for macOS (tools/patch_main.py),
-# wraps it in the matching Electron for Apple silicon (checked against Electron's SHASUMS256.txt),
-# makes it Forever-only (tools/patch_renderer.py), adds mac/ (Mach9 support, the script that starts the
-# game) and a self-contained aria2c, and installs it as ~/Applications/Octo Launcher.app (the old copy
-# goes to the Trash).
+# latest-linux.yml), takes the launcher code out of it, wraps it in the matching Electron for Apple silicon
+# (checked against Electron's SHASUMS256.txt), adds mac/ and a self-contained aria2c, patches it for macOS
+# (tools/patch.py), and installs it as ~/Applications/Octo Launcher.app (the old copy goes to the Trash).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,9 +37,14 @@ ver="$(printf '%s\n' "$yml" | awk '/^version:/ {print $2; exit}')"
 file="$(printf '%s\n' "$yml" | awk '/^path:/ {print $2; exit}')"
 sha="$(printf '%s\n' "$yml" | awk '/^sha512:/ {print $2; exit}')"
 [ -n "$ver" ] && [ -n "$file" ] && [ -n "$sha" ] || { echo "could not read $FEED/latest-linux.yml"; exit 1; }
+full="$ver-local"
+if [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+	tag="$(git -C "$ROOT" describe --tags --exact-match --match "v$ver-mac*" 2>/dev/null || true)"
+	full="${tag#v}"; full="${full:-$ver-local}"
+fi
 have="$(defaults read "$DEST/Contents/Info" CFBundleShortVersionString 2>/dev/null || echo none)"
-echo "newest: $ver   installed: $have"
-if [ "$have" = "$ver" ] && [ $FORCE = 0 ]; then echo "Already up to date."; exit 0; fi
+echo "newest from Octo: $ver   this build: $full   installed: $have"
+if [ "$have" = "$full" ] && [ "$full" != "$ver-local" ] && [ $FORCE = 0 ]; then echo "Already up to date."; exit 0; fi
 
 W="$WORK/v$ver"
 mkdir -p "$W"
@@ -94,9 +99,9 @@ EOF
 	python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["main"]="dist/stub.js"; json.dump(d,open(p,"w"),indent=2)' "$S/package.json"
 fi
 
-python3 -I "$TOOLS/patch_main.py" "$R/app/out/main/index.js"
-python3 -I "$TOOLS/patch_renderer.py" "$R/app/out/renderer"
-install -m 644 "$MAC/mac-support.js" "$MAC/mach9.js" "$MAC/mach9-install.js" "$MAC/download.js" "$MAC/aria2.js" "$R/app/out/main/"
+python3 -I "$TOOLS/patch.py" "$R/app" "$full"
+python3 -I -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["macVersion"]=sys.argv[2]; json.dump(d,open(p,"w"),indent=2)' "$R/app/package.json" "$full"
+install -m 644 "$MAC/mac-support.js" "$MAC/hooks.js" "$MAC/mach9.js" "$MAC/mach9-install.js" "$R/app/out/main/"
 install -m 755 "$MAC/octo-svptr.sh" "$R/"
 
 # The launcher runs app/resources/aria2c (the app is unpackaged Electron).
@@ -109,7 +114,7 @@ P="$APP/Contents/Info.plist"
 plutil -replace CFBundleName -string "Octo Launcher" "$P"
 plutil -replace CFBundleDisplayName -string "Octo Launcher" "$P"
 plutil -replace CFBundleIdentifier -string "community.octoforever.mac-launcher" "$P"
-plutil -replace CFBundleShortVersionString -string "$ver" "$P"
+plutil -replace CFBundleShortVersionString -string "$full" "$P"
 plutil -replace CFBundleVersion -string "$ver" "$P"
 
 ICON="$OUT/icon.iconset"; mkdir -p "$ICON"
@@ -124,7 +129,7 @@ codesign --verify --deep --strict "$APP"
 "$R/app/resources/aria2c" --version | head -1
 
 if [ -n "$DIST" ]; then
-	out="$DIST/Octo-Launcher-mac-$ver.zip"
+	out="$DIST/Octo-Launcher-mac-$full.zip"
 	rm -f "$out"
 	ditto -c -k --keepParent "$APP" "$out"
 	shasum -a 256 "$out" | tee "$out.sha256"
@@ -141,4 +146,4 @@ if [ -d "$DEST" ]; then
 		|| mv "$DEST" "$HOME/.Trash/Octo Launcher $have $(date +%s).app"
 fi
 ditto "$APP" "$DEST"
-echo "Installed Octo Launcher $ver."
+echo "Installed Octo Launcher $full."

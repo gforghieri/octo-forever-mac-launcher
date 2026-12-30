@@ -1,6 +1,5 @@
-// Which installed Mach9 runs the game, and with which DirectX. This is the only place that decides it:
-// the Forever tab shows and changes it (mac-support.js, forever-tab.js), and octo-svptr.sh reads it from
-// the environment variables set in current().
+// Which Mach9 runs the game, and with which DirectX. The rules about Mach9 versions are all here.
+// octo-svptr.sh reads the choice from the environment variables set in current().
 "use strict";
 const electron = require("electron");
 const { execFileSync } = require("child_process");
@@ -11,14 +10,22 @@ const path = require("path");
 const USER_APPS = path.join(os.homedir(), "Applications");
 const FOLDERS = ["/Applications", USER_APPS];
 
-// 0.5.0 to 0.8.1 crash the Forever client (https://github.com/athei/mach9/issues/357), so the launcher
-// leaves them out. 0.9.0 and newer start it again, and add Mullion, which DirectX 12 needs.
-const RECOMMENDED = "0.4.0";
-const hasMullion = (version) => {
+// --- rules about versions -----------------------------------------------------------------
+// Tested with the Forever client. Others that isUsable() allows are offered as "not tested".
+const TESTED = ["0.4.0", "0.9.0-rc.1", "0.9.0", "0.9.1", "0.9.2"];
+// 0.9.0 and newer have Mullion, which DirectX 12 needs. They need macOS 27.
+const hasDX12 = (version) => {
   const [major, minor] = version.split(".").map((n) => parseInt(n, 10));
   return major > 0 || minor >= 9;
 };
-const isUsable = (version) => version === RECOMMENDED || hasMullion(version);
+// 0.5.0 to 0.8.1 crash the Forever client: https://github.com/athei/mach9/issues/357
+const isUsable = (version) => version === "0.4.0" || hasDX12(version);
+const minOS = (version) => (hasDX12(version) ? "27.0" : "26.4");
+const osAtLeast = (need) => {
+  const [have, want] = [process.getSystemVersion(), need].map((v) => v.split(".").map(Number));
+  return have[0] !== want[0] ? have[0] > want[0] : (have[1] || 0) >= (want[1] || 0);
+};
+const recommended = () => (osAtLeast("27.0") ? "0.9.2" : "0.4.0");
 // Newest first; a test version ("0.9.0-rc.1") comes after its final version.
 const newestFirst = (a, b) => {
   const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
@@ -36,10 +43,9 @@ const loadSettings = () => {
     return {};
   }
 };
-const saveSettings = (settings) => {
-  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
-};
+// The DirectX the user wants, also while the Mach9 in use only has DirectX 11. DirectX 12 is the default;
+// settings with a Mach9 but no DirectX are from an older launcher, which then used DirectX 11.
+const wantedGraphics = ({ graphics, mach9App }) => graphics ?? (mach9App ? "d3d11" : "d3d12");
 
 // --- finding Mach9 ------------------------------------------------------------------------
 const plistValue = (app, key) => {
@@ -73,32 +79,34 @@ const findMach9 = () =>
     .filter(isMach9)
     .map((app) => ({ app, version: plistValue(app, "CFBundleShortVersionString") }))
     .filter((m) => isUsable(m.version))
-    .map((m) => ({ ...m, mullion: hasMullion(m.version) }))
     .sort((a, b) => newestFirst(a.version, b.version));
 
 // --- the choice ---------------------------------------------------------------------------
-// { app, graphics, mach9: [{ app, version, mullion }] }; app is "" when no usable Mach9 is installed.
-const current = (mach9 = findMach9()) => {
+// { app, version, graphics, installed: [{ app, version }] }; app is "" when no usable Mach9 is installed.
+const current = (installed = findMach9()) => {
   const settings = loadSettings();
-  const used = mach9.find((m) => m.app === settings.mach9App) ?? mach9.find((m) => m.version === RECOMMENDED) ?? mach9[0];
-  const graphics = used?.mullion && settings.graphics === "d3d12" ? "d3d12" : "d3d11";
-  process.env.OCTO_MACH9_APP = used?.app ?? "";
-  process.env.OCTO_MACH9_VERSION = used?.version ?? "";
-  process.env.OCTO_MACH9_MULLION = used?.mullion ? "1" : "";
+  const used = installed.find((m) => m.app === settings.mach9App) ?? installed.find((m) => m.version === recommended()) ?? installed[0];
+  const { app, version } = used ?? { app: "", version: "" };
+  const dx12 = !!used && hasDX12(version);
+  const graphics = dx12 && wantedGraphics(settings) === "d3d12" ? "d3d12" : "d3d11";
+  process.env.OCTO_MACH9_APP = app;
+  process.env.OCTO_MACH9_VERSION = version;
+  process.env.OCTO_MACH9_MULLION = dx12 ? "1" : "";
   process.env.OCTO_GRAPHICS = graphics;
-  return { app: used?.app ?? "", graphics, mach9 };
+  return { app, version, graphics, installed };
 };
 
 // change: { app, graphics }, either or both. Only an installed Mach9 and a known DirectX are saved.
 const choose = (change) => {
-  const { app, mach9 } = current();
+  const { app, installed } = current();
   const settings = loadSettings();
-  let used = mach9.find((m) => m.app === change?.app) ?? mach9.find((m) => m.app === app);
-  let graphics = ["d3d11", "d3d12"].includes(change?.graphics) ? change.graphics : settings.graphics;
-  if (change?.graphics === "d3d12" && !used?.mullion) used = mach9.find((m) => m.mullion) ?? used; // DirectX 12 needs one with Mullion
-  if (!used?.mullion) graphics = "d3d11";
-  saveSettings({ ...settings, mach9App: used?.app, graphics });
-  return current(mach9);
+  const graphics = ["d3d11", "d3d12"].includes(change.graphics) ? change.graphics : wantedGraphics(settings);
+  let used = installed.find((m) => m.app === change.app) ?? installed.find((m) => m.app === app);
+  // DirectX 12 chosen with a Mach9 that doesn't have it: use the newest one that does.
+  if (change.graphics === "d3d12" && used && !hasDX12(used.version)) used = installed.find((m) => hasDX12(m.version)) ?? used;
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify({ ...settings, mach9App: used?.app, graphics }, null, 2));
+  return current(installed);
 };
 
-module.exports = { FOLDERS, USER_APPS, RECOMMENDED, hasMullion, isUsable, newestFirst, plistValue, current, choose };
+module.exports = { FOLDERS, USER_APPS, TESTED, hasDX12, isUsable, minOS, osAtLeast, recommended, newestFirst, plistValue, current, choose };

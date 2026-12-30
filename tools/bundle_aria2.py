@@ -5,7 +5,7 @@ usage: bundle_aria2.py <dest dir for aria2c> <licenses dir>
 - aria2c goes to <dest>/aria2c, its Homebrew libraries to <dest>/aria2-lib/, rewritten to load from there
   (@rpath); system libraries stay as they are. Everything is re-signed ad hoc.
 - OpenSSL's legacy.dylib goes there too. aria2c loads it by name when it starts and ends with error 1
-  without it; otool does not list it. mac/aria2.js tells aria2c where it is.
+  without it; otool does not list it. mac/hooks.js tells aria2c where it is.
 - For aria2 and every bundled library, the formula's license files go to <licenses>/<formula>-<version>/,
   and <licenses>/SOURCES.txt lists each source archive (aria2 is GPL-2.0-or-later: its source must be
   offered with the binary; the libraries are MIT/BSD/Apache-2.0/LGPL/public domain).

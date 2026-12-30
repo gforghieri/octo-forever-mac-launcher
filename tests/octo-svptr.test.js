@@ -84,7 +84,7 @@ test("when Wine cannot start it says so", () => {
 test("without Mach9 it says what to do", () => {
   const { status, stdout } = run("launch", { app: "" });
   assert.equal(status, 1);
-  assert.match(stdout, /^svptr: REFUSED: Mach9 not found\. Click Install Mach9 versions/);
+  assert.match(stdout, /^svptr: REFUSED: Mach9 not found\. Install it under Play with/);
 });
 
 test("starts Octo's helper through Mach9", () => {
