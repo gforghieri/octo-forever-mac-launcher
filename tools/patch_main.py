@@ -9,6 +9,7 @@ usage: patch_main.py path/to/out/main/index.js
 - Forever tab (1.6.1+, where upstream shows it on Linux too): its Windows helper svptr-install.exe
   runs through octo-svptr.sh (Mach9) instead of Wine or Proton, and the game is followed by its pid.
 - A download whose saved progress is damaged repairs itself (download.js) instead of failing on every Retry.
+- aria2c, for the download and for seeding, starts with the OpenSSL module bundled in the app (aria2.js).
 Each replacement must match exactly once, or nothing is written.
 """
 import sys
@@ -103,6 +104,14 @@ REPLACEMENTS = [
         '  log: (line) => Logger.warn(line)\n'
         '});\n'
         'const syncResuming = async (opts) => {\n',
+    ),
+    (
+        '    child = child_process.spawn(bin(), args, { windowsHide: true });\n',
+        '    child = child_process.spawn(bin(), args, { windowsHide: true, env: require("./aria2.js")(bin()) }); // macOS: patched\n',
+    ),
+    (
+        '      const child = child_process.spawn(bin(), args, { windowsHide: true });\n',
+        '      const child = child_process.spawn(bin(), args, { windowsHide: true, env: require("./aria2.js")(bin()) }); // macOS: patched\n',
     ),
 ]
 

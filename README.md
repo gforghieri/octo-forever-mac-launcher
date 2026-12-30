@@ -55,7 +55,7 @@ and installs it to `~/Applications`. `--dist dist` builds the release zip instea
 
 | Folder | What is in it |
 |---|---|
-| `mac/` | The Mac code: choosing Mach9 (`mach9.js`), installing it (`mach9-install.js`), menu bar and diagnostics (`mac-support.js`), the Forever tab (`forever-tab.js`), starting the game (`octo-svptr.sh`), repairing downloads (`download.js`) |
+| `mac/` | The Mac code: choosing Mach9 (`mach9.js`), installing it (`mach9-install.js`), menu bar and diagnostics (`mac-support.js`), the Forever tab (`forever-tab.js`), starting the game (`octo-svptr.sh`), repairing downloads (`download.js`), starting aria2c (`aria2.js`) |
 | `tools/` | Build scripts, and the patches to Octo's launcher |
 | `tests/` | Tests for `mac/`: run `tools/test.sh`. GitHub runs them on every pull request |
 

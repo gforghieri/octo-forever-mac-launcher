@@ -4,6 +4,8 @@ usage: bundle_aria2.py <dest dir for aria2c> <licenses dir>
 
 - aria2c goes to <dest>/aria2c, its Homebrew libraries to <dest>/aria2-lib/, rewritten to load from there
   (@rpath); system libraries stay as they are. Everything is re-signed ad hoc.
+- OpenSSL's legacy.dylib goes there too. aria2c loads it by name when it starts and ends with error 1
+  without it; otool does not list it. mac/aria2.js tells aria2c where it is.
 - For aria2 and every bundled library, the formula's license files go to <licenses>/<formula>-<version>/,
   and <licenses>/SOURCES.txt lists each source archive (aria2 is GPL-2.0-or-later: its source must be
   offered with the binary; the libraries are MIT/BSD/Apache-2.0/LGPL/public domain).
@@ -81,6 +83,12 @@ def main(dest: str, licenses: str) -> None:
                 run("install_name_tool", "-id", f"@rpath/{name}", local)
                 formulas.add(formula_of(d))
                 todo.append(local)
+                if name.startswith("libcrypto."):
+                    module = os.path.join(os.path.dirname(os.path.realpath(d)), "ossl-modules", "legacy.dylib")
+                    legacy = os.path.join(libdir, "legacy.dylib")
+                    shutil.copy2(module, legacy)
+                    os.chmod(legacy, 0o755)
+                    todo.append(legacy)
             run("install_name_tool", "-change", d, f"@rpath/{name}", f)
     run("install_name_tool", "-add_rpath", "@executable_path/aria2-lib", exe)
     ours = {f"@rpath/{os.path.basename(f)}" for f in done if f != exe}
