@@ -15,6 +15,7 @@ const ENTRY = path.join(home, "Library/Application Support/app.mach9/games/Octo 
 const APP = path.join(home, "Mach9.app");
 const BIN = path.join(home, "bin");
 const OPENED = path.join(home, "opened");
+const PREFIX = path.join(home, "Library/Application Support/app.mach9/prefix");
 const WOW = `Z:${GAME}/Wow.exe`.replaceAll("/", "\\");
 
 const program = (file, body) => {
@@ -23,11 +24,20 @@ const program = (file, body) => {
 };
 program(path.join(BIN, "open"), `printf '%s\\n' "$@" >"${OPENED}"`);
 program(path.join(BIN, "ps"), `echo "  11 /sbin/launchd"; if [ -f "${OPENED}" ]; then printf '%s\\n' '4242 ${WOW}'; fi`);
-program(path.join(APP, "Contents/Resources/wine/bin/wine"), `printf 'ran %s\\r\\n' "$2" "$3"; exit 3`);
+// Like Wine: fails without a word on stdout when the folder above the prefix is missing.
+const WINE = path.join(APP, "Contents/Resources/wine");
+program(
+  path.join(WINE, "bin/wine"),
+  `mkdir "$WINEPREFIX" 2>/dev/null || [ -d "$WINEPREFIX" ] || exit 1
+if [ "$1" = wineboot ]; then stat -f %m "${WINE}/share/wine/wine.inf" >"$WINEPREFIX/.update-timestamp"; exit; fi
+printf 'ran %s\\r\\n' "$2" "$3"; exit 3`,
+);
+fs.mkdirSync(path.join(WINE, "share/wine"), { recursive: true });
+fs.writeFileSync(path.join(WINE, "share/wine/wine.inf"), "");
 program(path.join(APP, "Contents/Resources/wine/bin/wineserver"), "");
 
 beforeEach(() => {
-  for (const p of [GAME, OPENED, ENTRY]) fs.rmSync(p, { recursive: true, force: true });
+  for (const p of [GAME, OPENED, path.join(home, "Library")]) fs.rmSync(p, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(CONFIG), { recursive: true });
   fs.writeFileSync(CONFIG, 'SET locale "enUS"\nSET GxApi "D3D11"\nSET gxMaximize "1"\n');
   fs.writeFileSync(STARTS, "2\r\n");
@@ -37,7 +47,7 @@ const run = (verb, { version = "0.4.0", graphics = "d3d11", app = APP } = {}) =>
   const env = {
     HOME: home,
     PATH: `${BIN}:/usr/bin:/bin:/usr/sbin:/sbin`,
-    WINEPREFIX: path.join(home, "prefix"),
+    WINEPREFIX: PREFIX,
     OCTO_MACH9_APP: app,
     OCTO_MACH9_VERSION: version,
     OCTO_MACH9_MULLION: version === "0.4.0" ? "" : "1",
@@ -55,6 +65,20 @@ const COMPANY = 'company = "Blizzard Entertainment"';
 
 test("other verbs run the helper and pass on its output and exit code", () => {
   assert.deepEqual(run("verify"), { status: 3, stdout: `ran verify\nran Z:${GAME.replaceAll("/", "\\")}\n` });
+});
+
+test("the Windows files are made when Mach9 was never opened", () => {
+  assert.ok(!fs.existsSync(path.dirname(PREFIX)));
+  assert.equal(run("install").status, 3);
+  assert.ok(fs.existsSync(path.join(PREFIX, ".update-timestamp")));
+});
+
+test("when Wine cannot start it says so", () => {
+  fs.mkdirSync(path.dirname(path.dirname(PREFIX)), { recursive: true });
+  fs.writeFileSync(path.dirname(PREFIX), ""); // a file where the folder should be
+  const { status, stdout } = run("install");
+  assert.equal(status, 1);
+  assert.match(stdout, /^svptr: REFUSED: Mach9 could not run Octo's helper\./);
 });
 
 test("without Mach9 it says what to do", () => {

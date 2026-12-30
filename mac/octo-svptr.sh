@@ -49,17 +49,20 @@ m9_wait_session_end() {  # <seconds>: 0 once no session runs, 1 if one is still 
 	! m9_session_running
 }
 
+# The prefix is the folder with Mach9's Windows files. Mach9 makes it at its first start, so it is missing
+# when the launcher has just installed Mach9; Wine makes the files, but not the folders above them.
 # Wine updates a prefix when its .update-timestamp differs from wine.inf's modification time. Switching
 # between Mach9 versions makes them differ; do that update here, before the game starts, so it does
 # not happen in the middle of the launcher's start-up timeout.
 m9_prefix_sync() {
 	local inf="$M9_WINE_DIR/share/wine/wine.inf" want have
-	[ -f "$inf" ] && [ -d "$WINEPREFIX" ] || return 0
+	[ -f "$inf" ] || return 0
+	mkdir -p "$WINEPREFIX" || return
 	m9_session_running && return 0   # a running session already uses this prefix as it is
 	want="$(stat -f %m "$inf")"
 	have="$(head -c 64 "$WINEPREFIX/.update-timestamp" 2>/dev/null | tr -dc '0-9a-z')"
 	[ "$have" = "$want" ] || [ "$have" = "disable" ] && return 0
-	echo "$(date '+%F %T') updating the Wine prefix for Mach9 $M9_VERSION ($have -> $want)"
+	echo "$(date '+%F %T') updating the Wine prefix for Mach9 $M9_VERSION (${have:-new} -> $want)"
 	WINEDEBUG=-all "$WINE" wineboot -u >/dev/null 2>&1
 	"$WINESERVER" -w 2>/dev/null   # until the session it started has ended
 }
@@ -82,8 +85,11 @@ m9_prefix_sync >>"$LOG" 2>&1
 if [ "$verb" != "launch" ]; then
 	export WINEDEBUG=-all
 	own_session=1; m9_session_running && own_session=0
-	"$WINE" "$exe" "${args[@]}" 2>>"$LOG" | tr -d '\r' | tee -a "$LOG"
-	code=${PIPESTATUS[0]}
+	out="$("$WINE" "$exe" "${args[@]}" 2>>"$LOG" | tr -d '\r'; exit "${PIPESTATUS[0]}")"
+	code=$?
+	# The helper always says something: no output means that Wine could not run it.
+	if [ -z "$out" ] && [ $code != 0 ]; then out="svptr: REFUSED: Mach9 could not run Octo's helper. Help > Save Diagnostics in the menu bar collects the logs"; fi
+	printf '%s\n' "$out" | tee -a "$LOG"
 	# Close the session this run started, so Play doesn't hand it to Mach9 (see m9_session_socket).
 	if [ $own_session = 1 ]; then "$WINESERVER" -k 2>/dev/null; m9_wait_session_end 5 >/dev/null; fi
 	log "exit $code"
