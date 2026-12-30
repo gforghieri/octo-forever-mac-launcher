@@ -96,7 +96,7 @@ fi
 
 python3 -I "$TOOLS/patch_main.py" "$R/app/out/main/index.js"
 python3 -I "$TOOLS/patch_renderer.py" "$R/app/out/renderer"
-install -m 644 "$MAC/mac-support.js" "$MAC/mach9.js" "$MAC/mach9-install.js" "$MAC/download.js" "$R/app/out/main/"
+install -m 644 "$MAC/mac-support.js" "$MAC/mach9.js" "$MAC/mach9-install.js" "$MAC/download.js" "$MAC/aria2.js" "$R/app/out/main/"
 install -m 755 "$MAC/octo-svptr.sh" "$R/"
 
 # The launcher runs app/resources/aria2c (the app is unpackaged Electron).
