@@ -10,11 +10,9 @@ process.on("exit", () => fs.rmSync(home, { recursive: true, force: true }));
 process.env.HOME = home;
 process.getSystemVersion = () => "27.0.0";
 
-const handlers = {};
 const electron = {
   app: { getPath: (name) => path.join(home, name), on: () => {} },
   BrowserWindow: { getAllWindows: () => [] },
-  ipcMain: { handle: (channel, handler) => (handlers[channel] = handler) },
   shell: { trashItem: async (p) => fs.rmSync(p, { recursive: true }) },
 };
 const load = Module._load;
@@ -37,6 +35,5 @@ const fakeMach9 = (folder, name, version) => {
   );
   return app;
 };
-const invoke = (channel, ...args) => handlers[channel]({}, ...args);
 
-module.exports = { home, mach9, fakeMach9, invoke };
+module.exports = { home, mach9, fakeMach9 };

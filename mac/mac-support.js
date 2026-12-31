@@ -1,14 +1,14 @@
-// macOS support for OctoLauncher (community Mac build), loaded from the top of out/main/index.js.
-// - Points the launcher at octo-svptr.sh, which runs the Forever client's helper under Mach9, and at
-//   Mach9's Wine prefix. (This build supports only the Forever client: see tools/patch_renderer.py.)
-// - Connects the Forever tab's "Play with" choices (forever-tab.js) to mach9.js and mach9-install.js.
-// - Adds the Mac menu bar: install Mach9, diagnostics and logs.
+// macOS support for Octo's launcher (community Mac build), loaded from the top of out/main/index.js.
+// - Lets the launcher's own code run on macOS (hooks.js) and points it at octo-svptr.sh and Mach9's Wine prefix.
+// - Connects the "Play with" options on the Forever tab (forever-tab.js) to mach9.js and mach9-install.js.
+// - Adds the Mac menu bar: Mach9, diagnostics and logs.
 "use strict";
 const electron = require("electron");
 const { execFileSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+require("./hooks.js");
 const mach9 = require("./mach9.js");
 
 const HOME = os.homedir();
@@ -17,19 +17,48 @@ const LOG_DIR = path.join(HOME, "Library/Logs/Octo Launcher Mac");
 
 process.env.WINEPREFIX ??= path.join(M9_DIR, "prefix");
 process.env.OCTO_SVPTR ??= path.join(process.resourcesPath, "octo-svptr.sh");
-mach9.current(); // before the launcher reads the environment
+let choice = mach9.current(); // before the launcher starts anything
 
 // --- the Forever tab ----------------------------------------------------------------------
-const broadcast = (channel, data) => {
-  for (const w of electron.BrowserWindow.getAllWindows()) w.webContents.send(channel, data);
+// What the tab shows: the choice, every version that is installed or can be, and the install that runs.
+const view = () => {
+  const { releases, install } = installer.state;
+  const installed = choice.installed.map((m) => ({ ...m, size: 0 }));
+  const others = (releases ?? []).filter((r) => !installed.some((m) => m.version === r.version)).map(({ version, size }) => ({ app: "", version, size }));
+  return {
+    app: choice.app,
+    directX: choice.directX,
+    directX11Start: mach9.directX11Start(),
+    install,
+    offline: releases?.length === 0,
+    versions: [...installed, ...others.sort((a, b) => mach9.newestFirst(a.version, b.version))].map((v) => ({
+      ...v,
+      tested: mach9.isTested(v.version),
+      recommended: v.version === mach9.NEWEST_TESTED,
+    })),
+  };
 };
-const refresh = () => broadcast("mac:launch:changed", mach9.current());
-const installer = require("./mach9-install.js")({ broadcast, changed: refresh });
-electron.ipcMain.handle("mac:launch:get", () => mach9.current());
-electron.ipcMain.handle("mac:launch:set", (_event, change) => {
-  mach9.choose(change);
-  refresh();
+const send = () => {
+  for (const w of electron.BrowserWindow.getAllWindows()) w.webContents.send("mac:state", view());
+};
+// Looks for Mach9 again, unless only the progress of a download changed.
+const changed = () => {
+  if (!installer.installing()) choice = mach9.current();
+  send();
+};
+const installer = require("./mach9-install.js")({ changed });
+electron.ipcMain.handle("mac:get", () => {
+  send(); // not as the answer: that could arrive after a newer state
+  void installer.refresh();
 });
+electron.ipcMain.handle("mac:choose", (_event, change) => {
+  choice = mach9.choose(change);
+  if (change.app) installer.clearError();
+  send();
+});
+electron.ipcMain.handle("mac:install", (_event, version) => void installer.start(version));
+electron.ipcMain.handle("mac:cancel", () => installer.cancel());
+electron.ipcMain.handle("mac:clear-error", () => installer.clearError());
 
 // --- diagnostics --------------------------------------------------------------------------
 const tail = (file, lines, skip) => {
@@ -48,14 +77,14 @@ const cmdOut = (cmd, args) => {
   }
 };
 async function saveDiagnostics() {
-  const { app, graphics, mach9: found } = mach9.current();
+  const { app, directX, installed } = mach9.current();
   const user = os.userInfo().username;
   const text = [
     "Octo Launcher (Mac) diagnostics. Contains no game error reports or crash dumps.",
-    `Launcher ${electron.app.getVersion()}, macOS ${cmdOut("/usr/bin/sw_vers", ["-productVersion"])}, ${cmdOut("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"])}`,
+    `Launcher ${require("../../package.json").macVersion}, macOS ${cmdOut("/usr/bin/sw_vers", ["-productVersion"])}, ${cmdOut("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"])}`,
     `Mach9 in use: ${app || "none"}`,
-    `Graphics: ${graphics}`,
-    `Mach9 found: ${found.map((m) => `${m.version} at ${m.app}`).join("; ") || "none"}`,
+    `DirectX: ${directX}, forced DirectX 11 start: ${mach9.directX11Start() || "no"}`,
+    `Mach9 found: ${installed.map((m) => `${m.version} at ${m.app}`).join("; ") || "none"}`,
     `Prefix .update-timestamp: ${tail(path.join(process.env.WINEPREFIX, ".update-timestamp"), 1)}`,
     "",
     "===== main.log (launcher and downloads, without the download progress) =====",
@@ -79,15 +108,6 @@ async function saveDiagnostics() {
 }
 
 // --- menu bar -----------------------------------------------------------------------------
-const openInstaller = () => {
-  electron.BrowserWindow.getAllWindows()[0]?.show();
-  broadcast("mac:mach9:open");
-};
-const showMach9 = () => {
-  const { app } = mach9.current();
-  if (app) electron.shell.showItemInFolder(app);
-  else openInstaller();
-};
 const openLogs = () => {
   fs.mkdirSync(LOG_DIR, { recursive: true });
   electron.shell.openPath(LOG_DIR);
@@ -98,8 +118,8 @@ const menu = [
   {
     label: "Mach9",
     submenu: [
-      { label: "Install Mach9 Versions…", click: openInstaller },
-      { label: "Show Mach9 in Finder", click: showMach9 },
+      { label: "Show Mach9 in Finder", click: () => choice.app && electron.shell.showItemInFolder(choice.app) },
+      { label: "Mach9 Release Notes", click: () => electron.shell.openExternal(installer.RELEASES) },
     ],
   },
   { role: "windowMenu" },
@@ -116,6 +136,7 @@ electron.app.whenReady().then(() => {
   electron.Menu.setApplicationMenu(electron.Menu.buildFromTemplate(menu));
   // Mach9 may have been added or removed in Finder meanwhile.
   electron.app.on("browser-window-focus", () => {
-    if (!installer.installing()) refresh();
+    changed();
+    void installer.refresh();
   });
 });

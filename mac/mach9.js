@@ -1,6 +1,5 @@
-// Which installed Mach9 runs the game, and with which DirectX. This is the only place that decides it:
-// the Forever tab shows and changes it (mac-support.js, forever-tab.js), and octo-svptr.sh reads it from
-// the environment variables set in current().
+// Which Mach9 runs the game, and with which DirectX. The rules about Mach9 versions are all here.
+// octo-svptr.sh reads the choice from the environment variables set in current().
 "use strict";
 const electron = require("electron");
 const { execFileSync } = require("child_process");
@@ -11,34 +10,26 @@ const path = require("path");
 const USER_APPS = path.join(os.homedir(), "Applications");
 const FOLDERS = ["/Applications", USER_APPS];
 
-// 0.5.0 to 0.8.1 crash the Forever client (https://github.com/athei/mach9/issues/357), so the launcher
-// leaves them out. 0.9.0 and newer start it again, and add Mullion, which DirectX 12 needs.
-const RECOMMENDED = "0.4.0";
-const hasMullion = (version) => {
-  const [major, minor] = version.split(".").map((n) => parseInt(n, 10));
-  return major > 0 || minor >= 9;
-};
-const isUsable = (version) => version === RECOMMENDED || hasMullion(version);
-// Newest first; a test version ("0.9.0-rc.1") comes after its final version.
-const newestFirst = (a, b) => {
-  const [x, y] = [a, b].map((v) => v.split("-")[0].split(".").map(Number));
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return y[i] - x[i];
-  if (a.includes("-") !== b.includes("-")) return a.includes("-") ? 1 : -1;
-  return b.localeCompare(a, "en", { numeric: true });
-};
+// --- rules about versions -----------------------------------------------------------------
+// The newest version tested with the Forever client: the only thing to change for a new Mach9. It is the
+// recommended one; newer versions are offered as "not tested yet".
+const NEWEST_TESTED = "0.9.2";
+const newestFirst = (a, b) => b.localeCompare(a, "en", { numeric: true });
+// 0.9.0 is the first that draws this game's DirectX 12 with Mullion, the only driver tested with it. (Older
+// versions have vkd3d-proton.) 0.5.0 to 0.8.1 crash the game: https://github.com/athei/mach9/issues/357
+// Only final versions, no "0.9.0-rc.1".
+const isUsable = (version) => /^\d+\.\d+\.\d+$/.test(version) && newestFirst(version, "0.9.0") <= 0;
+const isTested = (version) => newestFirst(version, NEWEST_TESTED) >= 0;
 
-// --- settings (mac-settings.json: mach9App, graphics) -------------------------------------
+// --- settings (mac-settings.json: mach9App, directX) --------------------------------------
 const settingsFile = () => path.join(electron.app.getPath("userData"), "mac-settings.json");
 const loadSettings = () => {
   try {
-    return JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
+    const { mach9App, directX } = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
+    return { mach9App, directX: directX === "11" ? "11" : "12" };
   } catch {
-    return {};
+    return { directX: "12" };
   }
-};
-const saveSettings = (settings) => {
-  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
 };
 
 // --- finding Mach9 ------------------------------------------------------------------------
@@ -73,32 +64,40 @@ const findMach9 = () =>
     .filter(isMach9)
     .map((app) => ({ app, version: plistValue(app, "CFBundleShortVersionString") }))
     .filter((m) => isUsable(m.version))
-    .map((m) => ({ ...m, mullion: hasMullion(m.version) }))
     .sort((a, b) => newestFirst(a.version, b.version));
 
 // --- the choice ---------------------------------------------------------------------------
-// { app, graphics, mach9: [{ app, version, mullion }] }; app is "" when no usable Mach9 is installed.
-const current = (mach9 = findMach9()) => {
+// { app, version, directX: "11" or "12", installed: [{ app, version }] }; app is "" when no usable Mach9 is installed.
+const current = () => {
+  const installed = findMach9();
+  const { mach9App, directX } = loadSettings();
+  const used = installed.find((m) => m.app === mach9App) ?? installed.find((m) => m.version === NEWEST_TESTED) ?? installed[0];
+  const { app, version } = used ?? { app: "", version: "" };
+  process.env.OCTO_MACH9_APP = app;
+  process.env.OCTO_MACH9_VERSION = version;
+  process.env.OCTO_DIRECTX = directX;
+  return { app, version, directX, installed };
+};
+// change: { app } or { directX }. Only an installed Mach9 and a known DirectX are saved.
+const choose = ({ app, directX }) => {
   const settings = loadSettings();
-  const used = mach9.find((m) => m.app === settings.mach9App) ?? mach9.find((m) => m.version === RECOMMENDED) ?? mach9[0];
-  const graphics = used?.mullion && settings.graphics === "d3d12" ? "d3d12" : "d3d11";
-  process.env.OCTO_MACH9_APP = used?.app ?? "";
-  process.env.OCTO_MACH9_VERSION = used?.version ?? "";
-  process.env.OCTO_MACH9_MULLION = used?.mullion ? "1" : "";
-  process.env.OCTO_GRAPHICS = graphics;
-  return { app: used?.app ?? "", graphics, mach9 };
+  if (findMach9().some((m) => m.app === app)) settings.mach9App = app;
+  if (["11", "12"].includes(directX)) settings.directX = directX;
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+  return current();
 };
 
-// change: { app, graphics }, either or both. Only an installed Mach9 and a known DirectX are saved.
-const choose = (change) => {
-  const { app, mach9 } = current();
-  const settings = loadSettings();
-  let used = mach9.find((m) => m.app === change?.app) ?? mach9.find((m) => m.app === app);
-  let graphics = ["d3d11", "d3d12"].includes(change?.graphics) ? change.graphics : settings.graphics;
-  if (change?.graphics === "d3d12" && !used?.mullion) used = mach9.find((m) => m.mullion) ?? used; // DirectX 12 needs one with Mullion
-  if (!used?.mullion) graphics = "d3d11";
-  saveSettings({ ...settings, mach9App: used?.app, graphics });
-  return current(mach9);
+// --- DirectX ------------------------------------------------------------------------------
+// Whatever is chosen, Octo's helper starts a new client with DirectX 11 twice, and counts those starts in this file.
+// 1 or 2: the next start is that one. 0: the next start uses the chosen DirectX.
+const directX11Start = () => {
+  let starts = 0;
+  try {
+    const { installDir, gameFolder } = JSON.parse(fs.readFileSync(path.join(electron.app.getPath("userData"), "forever-beta.json"), "utf8"));
+    starts = parseInt(fs.readFileSync(path.join(installDir, gameFolder, "WTF/.octo-gxapi-starts"), "utf8"), 10) || 0;
+  } catch {} // not installed or never started
+  return starts < 2 ? starts + 1 : 0;
 };
 
-module.exports = { FOLDERS, USER_APPS, RECOMMENDED, hasMullion, isUsable, newestFirst, plistValue, current, choose };
+module.exports = { directX11Start, FOLDERS, USER_APPS, NEWEST_TESTED, isUsable, isTested, newestFirst, plistValue, current, choose };
