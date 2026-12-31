@@ -1,4 +1,4 @@
-// Which Mach9 runs the game, with DirectX 12. The rules about Mach9 versions are all here.
+// Which Mach9 runs the game, and with which DirectX. The rules about Mach9 versions are all here.
 // octo-svptr.sh reads the choice from the environment variables set in current().
 "use strict";
 const electron = require("electron");
@@ -21,13 +21,14 @@ const newestFirst = (a, b) => b.localeCompare(a, "en", { numeric: true });
 const isUsable = (version) => /^\d+\.\d+\.\d+$/.test(version) && newestFirst(version, "0.9.0") <= 0;
 const isTested = (version) => newestFirst(version, NEWEST_TESTED) >= 0;
 
-// --- settings (mac-settings.json: mach9App) -----------------------------------------------
+// --- settings (mac-settings.json: mach9App, directX) --------------------------------------
 const settingsFile = () => path.join(electron.app.getPath("userData"), "mac-settings.json");
-const chosenApp = () => {
+const loadSettings = () => {
   try {
-    return JSON.parse(fs.readFileSync(settingsFile(), "utf8")).mach9App;
+    const { mach9App, directX } = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
+    return { mach9App, directX: directX === "11" ? "11" : "12" };
   } catch {
-    return undefined;
+    return { directX: "12" };
   }
 };
 
@@ -66,22 +67,37 @@ const findMach9 = () =>
     .sort((a, b) => newestFirst(a.version, b.version));
 
 // --- the choice ---------------------------------------------------------------------------
-// { app, version, installed: [{ app, version }] }; app is "" when no usable Mach9 is installed.
+// { app, version, directX: "11" or "12", installed: [{ app, version }] }; app is "" when no usable Mach9 is installed.
 const current = () => {
   const installed = findMach9();
-  const chosen = chosenApp();
-  const used = installed.find((m) => m.app === chosen) ?? installed.find((m) => m.version === NEWEST_TESTED) ?? installed[0];
+  const { mach9App, directX } = loadSettings();
+  const used = installed.find((m) => m.app === mach9App) ?? installed.find((m) => m.version === NEWEST_TESTED) ?? installed[0];
   const { app, version } = used ?? { app: "", version: "" };
   process.env.OCTO_MACH9_APP = app;
   process.env.OCTO_MACH9_VERSION = version;
-  return { app, version, installed };
+  process.env.OCTO_DIRECTX = directX;
+  return { app, version, directX, installed };
 };
-const choose = (app) => {
-  if (findMach9().some((m) => m.app === app)) {
-    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-    fs.writeFileSync(settingsFile(), JSON.stringify({ mach9App: app }, null, 2));
-  }
+// change: { app } or { directX }. Only an installed Mach9 and a known DirectX are saved.
+const choose = ({ app, directX }) => {
+  const settings = loadSettings();
+  if (findMach9().some((m) => m.app === app)) settings.mach9App = app;
+  if (["11", "12"].includes(directX)) settings.directX = directX;
+  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
   return current();
 };
 
-module.exports = { FOLDERS, USER_APPS, NEWEST_TESTED, isUsable, isTested, newestFirst, plistValue, current, choose };
+// --- DirectX ------------------------------------------------------------------------------
+// Whatever is chosen, Octo's helper starts a new client with DirectX 11 twice, and counts those starts in this file.
+// 1 or 2: the next start is that one. 0: the next start uses the chosen DirectX.
+const directX11Start = () => {
+  let starts = 0;
+  try {
+    const { installDir, gameFolder } = JSON.parse(fs.readFileSync(path.join(electron.app.getPath("userData"), "forever-beta.json"), "utf8"));
+    starts = parseInt(fs.readFileSync(path.join(installDir, gameFolder, "WTF/.octo-gxapi-starts"), "utf8"), 10) || 0;
+  } catch {} // not installed or never started
+  return starts < 2 ? starts + 1 : 0;
+};
+
+module.exports = { directX11Start, FOLDERS, USER_APPS, NEWEST_TESTED, isUsable, isTested, newestFirst, plistValue, current, choose };

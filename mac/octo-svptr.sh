@@ -5,16 +5,17 @@
 #
 # - install / verify / anything else: runs the helper with Mach9's own wine binary, passing its
 #   output and exit code straight back to the launcher (it reads "VERIFY OK" etc. from stdout).
-# - launch: sets DirectX 12 in WTF/Config.wtf and starts Octo's helper through Mach9's game launcher (Mach9
+# - launch: sets the chosen DirectX in WTF/Config.wtf and starts Octo's helper through Mach9's game launcher (Mach9
 #   game entry "Octo Forever"). The helper starts Wow.exe: Octo only accepts logins from a client its
 #   helper started. How the game is drawn is up to Mach9, which has its own rule for it.
 #   Waits for the game's Wow.exe to appear, then prints "started Wow.exe (process <macOS pid>)": the
 #   launcher watches that pid to know when the game has closed.
 set -u
 
-# The launcher sets OCTO_MACH9_APP, OCTO_MACH9_VERSION and WINEPREFIX: see mach9.js.
+# The launcher sets OCTO_MACH9_APP, OCTO_MACH9_VERSION, OCTO_DIRECTX (11 or 12) and WINEPREFIX: see mach9.js.
 M9_APP="${OCTO_MACH9_APP:-}"
 M9_VERSION="${OCTO_MACH9_VERSION:-}"
+api=D3D12; if [ "${OCTO_DIRECTX:-}" = 11 ]; then api=D3D11; fi
 M9_DIR="$HOME/Library/Application Support/app.mach9"
 M9_WINE_DIR="$M9_APP/Contents/Resources/wine"
 WINE="$M9_WINE_DIR/bin/wine"
@@ -109,14 +110,14 @@ cfg="$game_unix/WTF/Config.wtf"
 set_gxapi() {  # changes the GxApi line, or adds it when the line or the whole file is missing
 	if grep -qi '^SET GxApi "' "$cfg" 2>/dev/null; then
 		# Already right: leave the file alone, some players lock it.
-		grep -i '^SET GxApi "' "$cfg" | grep -qvi '"D3D12"' || return 0
+		grep -i '^SET GxApi "' "$cfg" | grep -qvi "\"$api\"" || return 0
 		# readlink: sed -i does not edit through a symbolic link.
-		sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "D3D12"/I' "$(readlink -f "$cfg")"
+		sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "'$api'"/I' "$(readlink -f "$cfg")"
 	else
 		mkdir -p "${cfg%/*}" || return 1
 		# The file's last line may have no line break.
 		if [ -n "$(tail -c 1 "$cfg" 2>/dev/null)" ]; then printf '\r\n' >>"$cfg" || return 1; fi
-		printf 'SET GxApi "D3D12"\r\n' >>"$cfg"
+		printf 'SET GxApi "%s"\r\n' $api >>"$cfg"
 	fi
 }
 if ! set_gxapi 2>>"$LOG"; then refuse "could not write WTF/Config.wtf"; fi

@@ -170,7 +170,7 @@ module.exports = ({ changed, stallMs = 60_000, team = TEAM }) => {
     try {
       const app = await fetchApp(release);
       try {
-        mach9.choose(app);
+        mach9.choose({ app });
       } catch (e) {
         throw new Error(`it is installed, but could not be selected: ${e.message}`);
       }

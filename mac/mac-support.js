@@ -27,6 +27,8 @@ const view = () => {
   const others = (releases ?? []).filter((r) => !installed.some((m) => m.version === r.version)).map(({ version, size }) => ({ app: "", version, size }));
   return {
     app: choice.app,
+    directX: choice.directX,
+    directX11Start: mach9.directX11Start(),
     install,
     offline: releases?.length === 0,
     versions: [...installed, ...others.sort((a, b) => mach9.newestFirst(a.version, b.version))].map((v) => ({
@@ -49,9 +51,9 @@ electron.ipcMain.handle("mac:get", () => {
   send(); // not as the answer: that could arrive after a newer state
   void installer.refresh();
 });
-electron.ipcMain.handle("mac:choose", (_event, app) => {
-  choice = mach9.choose(app);
-  installer.clearError();
+electron.ipcMain.handle("mac:choose", (_event, change) => {
+  choice = mach9.choose(change);
+  if (change.app) installer.clearError();
   send();
 });
 electron.ipcMain.handle("mac:install", (_event, version) => void installer.start(version));
@@ -75,12 +77,13 @@ const cmdOut = (cmd, args) => {
   }
 };
 async function saveDiagnostics() {
-  const { app, installed } = mach9.current();
+  const { app, directX, installed } = mach9.current();
   const user = os.userInfo().username;
   const text = [
     "Octo Launcher (Mac) diagnostics. Contains no game error reports or crash dumps.",
     `Launcher ${require("../../package.json").macVersion}, macOS ${cmdOut("/usr/bin/sw_vers", ["-productVersion"])}, ${cmdOut("/usr/sbin/sysctl", ["-n", "machdep.cpu.brand_string"])}`,
     `Mach9 in use: ${app || "none"}`,
+    `DirectX: ${directX}, forced DirectX 11 start: ${mach9.directX11Start() || "no"}`,
     `Mach9 found: ${installed.map((m) => `${m.version} at ${m.app}`).join("; ") || "none"}`,
     `Prefix .update-timestamp: ${tail(path.join(process.env.WINEPREFIX, ".update-timestamp"), 1)}`,
     "",

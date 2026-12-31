@@ -1,5 +1,5 @@
-// "Play with", above the Play button on the Forever tab: the Mach9 version. Choosing one that is not
-// installed installs it. This only shows the state from mac-support.js and sends choices back.
+// "Play with", above the Play button on the Forever tab: the Mach9 version and DirectX 11 or 12. Choosing a
+// Mach9 that is not installed installs it. This only shows the state from mac-support.js and sends choices back.
 //
 // Not loaded as a file: tools/patch.py puts it inside Octo's UI bundle, so it can use the bundle's own React.
 // Inline styles, because the bundle's stylesheet only has the classes Octo's UI uses.
@@ -30,7 +30,7 @@ const MacOptions = () => {
     versions.length > 0 && jsx("optgroup", { label, children: versions.map((v) => jsx("option", { value: v.app || v.version, children: name(v) }, v.app || v.version)) });
   const pick = (value) => {
     const v = s.versions.find((x) => (x.app || x.version) === value);
-    if (v) v.app ? ipc.invoke("mac:choose", v.app) : start(v.version);
+    if (v) v.app ? ipc.invoke("mac:choose", { app: v.app }) : start(v.version);
   };
   const link = (text, onClick) =>
     jsx("button", { type: "button", className: "s1 tw-hocus text-orange", style: { cursor: "pointer", textDecoration: "underline", textUnderlineOffset: 3 }, onClick, children: text });
@@ -49,6 +49,10 @@ const MacOptions = () => {
     return null;
   };
 
+  const forced = s.directX === "12" && s.directX11Start;
+  const next = forced ? `Next start: DirectX 11 (${forced} of 2). Octo starts every new install this way twice, then it's DirectX 12.` : `Next start: DirectX ${s.directX}`;
+  const selectStyle = { background: "#1b1d24", color: "#fff", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 4, padding: "2px 8px" };
+
   return jsxs("div", { style: { marginTop: "auto" }, className: "flex flex-col gap-2", children: [
     jsxs("div", { className: "flex items-center gap-3", children: [
       jsx("label", { htmlFor: "macMach9", className: "tw-color", style: { flexGrow: 1 }, children: "Play with" }),
@@ -57,14 +61,23 @@ const MacOptions = () => {
         value: s.app,
         disabled: busy || !s.versions.length,
         onChange: (e) => pick(e.currentTarget.value),
-        style: { background: "#1b1d24", color: "#fff", border: "1px solid rgba(255,255,255,0.25)", borderRadius: 4, padding: "2px 8px" },
+        style: selectStyle,
         children: [
           !used && jsx("option", { value: "", children: "No Mach9 installed" }),
           group("Installed", s.versions.filter((v) => v.app)),
           group("Download and install", s.versions.filter((v) => !v.app)),
         ],
       }),
+      jsxs("select", {
+        "aria-label": "DirectX",
+        id: "macDirectXChoice",
+        value: s.directX,
+        onChange: (e) => ipc.invoke("mac:choose", { directX: e.currentTarget.value }),
+        style: selectStyle,
+        children: [jsx("option", { value: "12", children: "DirectX 12 (recommended)" }), jsx("option", { value: "11", children: "DirectX 11" })],
+      }),
     ] }),
+    used && jsx("p", { id: "macDirectX", className: "s1 text-blueGray", children: next }),
     status(),
   ] });
 };

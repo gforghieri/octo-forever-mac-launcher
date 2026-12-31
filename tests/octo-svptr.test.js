@@ -41,13 +41,14 @@ beforeEach(() => {
   fs.writeFileSync(CONFIG, 'SET locale "enUS"\nSET GxApi "D3D11"\nSET gxMaximize "1"\n');
 });
 
-const run = (verb, { app = APP } = {}) => {
+const run = (verb, { app = APP, directX = "12" } = {}) => {
   const env = {
     HOME: home,
     PATH: `${BIN}:/usr/bin:/bin:/usr/sbin:/sbin`,
     WINEPREFIX: PREFIX,
     OCTO_MACH9_APP: app,
     OCTO_MACH9_VERSION: "0.9.2",
+    OCTO_DIRECTX: directX,
   };
   const { status, stdout } = spawnSync("/bin/bash", [SCRIPT, path.join(GAME, "svptr-install.exe"), verb, GAME], { env, encoding: "utf8" });
   return { status, stdout };
@@ -95,6 +96,12 @@ test("sets DirectX 12, and leaves the drawing to Mach9's own rule for the game",
   assert.deepEqual(run("launch"), STARTED);
   assert.equal(fs.readFileSync(CONFIG, "utf8"), 'SET locale "enUS"\nSET GxApi "D3D12"\nSET gxMaximize "1"\n');
   assert.doesNotMatch(fs.readFileSync(ENTRY, "utf8"), /process|dll_overrides|dxgi/);
+});
+
+test("sets DirectX 11 when that is chosen", () => {
+  fs.writeFileSync(CONFIG, 'SET GxApi "D3D12"\r\n');
+  assert.deepEqual(run("launch", { directX: "11" }), STARTED);
+  assert.equal(fs.readFileSync(CONFIG, "utf8"), 'SET GxApi "D3D11"\r\n');
 });
 
 test("a Config.wtf that is a symbolic link stays one", () => {

@@ -22,11 +22,11 @@ A community project, not supported by Octo: report Mac problems in [Issues](../.
 
 Addons go in `_forever_/Interface/AddOns`. The version of the launcher is at the bottom right, like `v1.6.1-mac6`.
 
-## Mach9 versions
+## Mach9 and DirectX
 
-Choose the version under **Play with**. Choosing one you don't have installs it next to the others. The launcher offers Mach9 0.9.0 and newer: the game runs with DirectX 12, and these are the versions tested with it.
+Choose the version and DirectX 12 (recommended) or 11 under **Play with**. Choosing a version you don't have installs it next to the others. The launcher offers Mach9 0.9.0 and newer: older ones crash the game or were not tested with its DirectX 12.
 
-- Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start.
+- Octo starts a new client with DirectX 11 the first two times, so DirectX 12 begins with the third start. The **Forever** tab shows which one the next start uses.
 - If Mach9 offers to update itself, click **Skip This Version**.
 
 ## Problems
