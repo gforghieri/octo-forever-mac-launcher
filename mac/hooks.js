@@ -31,11 +31,17 @@ child_process.spawn = (file, args, options) => {
   return child;
 };
 
-// Whether the game in this folder is open, also when an earlier run of the launcher started it.
-// Wine shows its Windows path in ps: Z:\...\Wow.exe (WowB.exe in the first beta).
+// The command line of every process, in lower case. Wine's processes show their Windows path: Z:\...\Wow.exe
+const processes = () => child_process.execFileSync("/bin/ps", ["-axo", "command="], { encoding: "utf8", maxBuffer: 1 << 26 }).toLowerCase().split("\n");
+
+// Whether the Forever client in this folder is open (WowB.exe in the first beta), also when an earlier run of
+// the launcher started it.
 exports.gameOpen = (dir) => {
   const start = `Z:${dir}/`.replaceAll("/", "\\").toLowerCase();
   const games = [`${start}wow.exe`, `${start}wowb.exe`];
-  const running = child_process.execFileSync("/bin/ps", ["-axo", "command="], { encoding: "utf8", maxBuffer: 1 << 26 });
-  return running.toLowerCase().split("\n").some((line) => games.some((game) => line.startsWith(game)));
+  return processes().some((line) => games.some((game) => line.startsWith(game)));
 };
+
+// Whether any WoW.exe is open, in any folder: Octo's code asks this before it changes the files of a 1.12 client.
+// The player starts that client some other way, so its path can also be C:\...\WoW.exe or only WoW.exe.
+exports.anyWowOpen = () => processes().some((line) => /(^|[\\/])wow\.exe( |$)/.test(line));

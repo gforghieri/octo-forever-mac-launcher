@@ -121,11 +121,16 @@ test("a missing DirectX line, or a missing Config.wtf, is added", () => {
   }
 });
 
-test("a locked Config.wtf stops the start", () => {
-  fs.chmodSync(path.dirname(CONFIG), 0o555);
+test("a locked Config.wtf stops the start only when it has another DirectX", () => {
+  const lock = (flag) => assert.equal(spawnSync("/usr/bin/chflags", [flag, CONFIG]).status, 0); // as Finder does
+  lock("uchg");
   try {
     assert.deepEqual(run("launch"), { status: 1, stdout: "svptr: REFUSED: could not write WTF/Config.wtf\n" });
+    lock("nouchg");
+    fs.writeFileSync(CONFIG, 'SET GxApi "D3D12"\r\n');
+    lock("uchg");
+    assert.deepEqual(run("launch"), STARTED);
   } finally {
-    fs.chmodSync(path.dirname(CONFIG), 0o755);
+    lock("nouchg");
   }
 });

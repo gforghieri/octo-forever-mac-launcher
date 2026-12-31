@@ -43,7 +43,7 @@ const MacOptions = () => {
   const status = () => {
     if (install?.stage === "download") return line("status", bar, jsx("span", { children: `Downloading Mach9 ${install.version}: ${percent}% of ${megabytes(install.size)} MB${speed}` }), link("Cancel", () => ipc.invoke("mac:cancel")));
     if (install?.stage === "install") return line("status", jsx("span", { children: `Checking and installing Mach9 ${install.version}\u2026` }));
-    if (install) return line("alert", jsx("span", { className: "text-orange", style: { overflowWrap: "anywhere" }, children: `Mach9 ${install.version}: ${install.error}.` }), link("Try again", () => start(install.version)));
+    if (install) return line("alert", jsx("span", { className: "text-orange", style: { overflowWrap: "anywhere" }, children: `Mach9 ${install.version}: ${install.error}.` }), link("Try again", () => start(install.version)), link("Dismiss", () => ipc.invoke("mac:clear-error")));
     if (s.offline) return line("alert", jsx("span", { className: "text-orange", children: "Mach9's release list could not be read, so only installed versions are shown." }), link("Try again", () => ipc.invoke("mac:get")));
     if (!used && best) return line("status", jsx("span", { children: "The game needs Mach9 to run on a Mac." }), link(`Install Mach9 ${best.version} (${megabytes(best.size)} MB)`, () => start(best.version)));
     return null;

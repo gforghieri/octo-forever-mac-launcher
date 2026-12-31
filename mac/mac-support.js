@@ -51,10 +51,12 @@ electron.ipcMain.handle("mac:get", () => {
 });
 electron.ipcMain.handle("mac:choose", (_event, app) => {
   choice = mach9.choose(app);
+  installer.clearError();
   send();
 });
 electron.ipcMain.handle("mac:install", (_event, version) => void installer.start(version));
 electron.ipcMain.handle("mac:cancel", () => installer.cancel());
+electron.ipcMain.handle("mac:clear-error", () => installer.clearError());
 
 // --- diagnostics --------------------------------------------------------------------------
 const tail = (file, lines, skip) => {

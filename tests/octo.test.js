@@ -54,7 +54,7 @@ before(() => {
   write(
     path.join(main, "index.js"),
     code.replace(open, `  test = { helper: (a) => this.#svptr(a), open: () => this.#clientOpen(), alive: () => this.#alive(), pid: (p) => (this.#pid = p) };\n${open}`) +
-      "\nmodule.exports = { Forever, syncChecked, controlFile, STAGING, NAME };\n",
+      "\nmodule.exports = { Forever, isGameRunning, syncChecked, controlFile, STAGING, NAME };\n",
   );
 
   // Electron and the logger: every property is a function that does nothing.
@@ -92,6 +92,22 @@ test("a game that was already open is seen", { skip }, async () => {
     assert.equal(await octo.Forever.test.open(), true);
   } finally {
     game.kill();
+  }
+});
+
+test("an open 1.12 client is seen, whatever its path looks like", { skip }, async (t) => {
+  const exe = path.join(home, "Games/WoW 1.12/WoW.exe");
+  if (await octo.isGameRunning(exe)) return t.skip("a WoW.exe is open on this Mac");
+  for (const name of [`Z:${exe}`.replaceAll("/", "\\"), "C:\\Games\\WoW 1.12\\WoW.exe", "WoW.exe"]) {
+    const game = spawn("/bin/bash", ["-c", 'exec -a "$0" sleep 30', name]);
+    try {
+      for (let i = 0; i < 50 && !(await octo.isGameRunning(exe)); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.equal(await octo.isGameRunning(exe), true, name);
+    } finally {
+      game.kill();
+      await new Promise((r) => game.once("close", r));
+    }
+    assert.equal(await octo.isGameRunning(exe), false);
   }
 });
 

@@ -108,6 +108,8 @@ fi
 cfg="$game_unix/WTF/Config.wtf"
 set_gxapi() {  # changes the GxApi line, or adds it when the line or the whole file is missing
 	if grep -qi '^SET GxApi "' "$cfg" 2>/dev/null; then
+		# Already right: leave the file alone, some players lock it.
+		grep -i '^SET GxApi "' "$cfg" | grep -qvi '"D3D12"' || return 0
 		# readlink: sed -i does not edit through a symbolic link.
 		sed -i '' 's/^SET GxApi "[^"]*"/SET GxApi "D3D12"/I' "$(readlink -f "$cfg")"
 	else

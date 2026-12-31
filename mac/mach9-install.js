@@ -181,6 +181,9 @@ module.exports = ({ changed, stallMs = 60_000, team = TEAM }) => {
     }
   }
 
+  const clearError = () => {
+    if (state.install?.stage === "error") setInstall(null);
+  };
   electron.app.on("will-quit", () => cleanup?.());
-  return { state, installing, refresh, start, cancel: () => abort?.abort(), RELEASES };
+  return { state, installing, refresh, start, clearError, cancel: () => abort?.abort(), RELEASES };
 };

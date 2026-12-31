@@ -35,6 +35,11 @@ MAIN_REQUIRED = [
         "    if (!isLinux && this.#running())\n      return true;\n",
         '    if (this.#running() || require("./hooks.js").gameOpen(dir))\n      return true;\n',
     ),
+    (
+        "see a 1.12 client that is open, and leave its files alone",
+        "wineProcessRunning(path$1.basename(executablePath)) : false;",
+        'wineProcessRunning(path$1.basename(executablePath)) : require("./hooks.js").anyWowOpen();',
+    ),
 ]
 UI_REQUIRED = [
     ("add the Mac options", "const ForeverTab = () => {\n", FOREVER_TAB + "const ForeverTab = () => {\n"),

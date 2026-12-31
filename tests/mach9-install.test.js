@@ -122,6 +122,19 @@ test("an HTTP error is shown", async () => {
   failed(await run(), "download", /HTTP 404/);
 });
 
+test("an error can be cleared, a running install cannot", async () => {
+  answer = (res) => res.writeHead(503).end();
+  assert.equal((await run()).stage, "error");
+  installer.clearError();
+  assert.equal(installer.state.install, null);
+  answer = (res) => {
+    installer.clearError();
+    assert.equal(installer.state.install.stage, "download");
+    send(res);
+  };
+  assert.equal(await run(), null);
+});
+
 test("cancel leaves nothing behind", async () => {
   answer = (res) => {
     res.write(dmg.subarray(0, 1000));
